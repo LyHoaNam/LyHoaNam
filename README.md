@@ -4,16 +4,10 @@ I'm a Front-end Developer working in HoChiMinh city, VietNam.
 
 BIO
 - 🏢 I'm currently working at [Teqnological company](https://teqnological.asia/)   
-- ⚙️ I use daily: ```.js```, ```.jsx```, ```.vue```, ```.html```, ```.css```, ```.scss```       
+- ⚙️ I use daily: ```.ts```, ```.tsx```, ```.vue```, ```.html```, ```.css```, ```.scss```       
 - 🌍 I'm most active with Reactjs, Vuejs, Nuxtjs   
 - 💅 Sometimes I design branding, UI, and painting [my behance](https://www.behance.net/lyhoanam0321)    
-- 🌱 Learning all about Open Source    
-- 💬 Ping me about development, coding, front-end, js, design, branding     
-- ⏳ Year progress { ███████████████▁▁▁▁▁▁▁▁▁▁▁▁▁▁ } 2 (year)     
+- 🌱 Learning all about AI   
+- 💬 Ping me about development, coding, front-end, js, design, branding      
 - 📫 Reach me: lyhoanam@gmail.com  [linkedin](https://www.linkedin.com/in/nam-ly-587130208/)
-- ⚡️ Fun fact: life is Hakuna Matata 🙌    
-     
-<code>
-<img src="https://github-readme-stats.vercel.app/api?username=lyhoanam&&show_icons=true&title_color=ffffff&icon_color=bb2acf&text_color=daf7dc&bg_color=151515" />
-<img align="right" width="300px" src="https://64.media.tumblr.com/a7dfa407524226bbd13bdd7779afa736/tumblr_n099u7EkZm1rclzfvo1_500.gif" style="float:right;height:200px" />
-</code>
+
