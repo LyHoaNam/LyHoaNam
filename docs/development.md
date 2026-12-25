@@ -18,6 +18,7 @@ English copy lives in the components, `content/portfolio.ts` and `content/speech
 - `components/portfolio.tsx`: hero, page state, skills drawer history. `components/sections.tsx`: AI, work, skills, people, contact. `components/ai-loop.tsx` is the animated diagram of the agent team, `components/work-timeline.tsx` the dated work. `#skills` is the skills section, `#all-skills` opens the drawer.
 - `components/character-stage.tsx` and `app/scene.css`: the 3D character. Everything else is styled in `app/globals.css`; `app/motion.css` holds the loop, the timeline and the lines that draw once.
 - Dated work in `content/portfolio.ts` has `start` and `end` months, and the timeline chart is computed from them. The chart ends at the build month, updated to the visitor's month after loading.
+- `tech` on dated work lists its technologies. They show as tiles inside its bar while that work is active, and as a list inside the entry up to 900 px. Names and colours are in `content/tech.ts`, one-colour logos in `public/tech-icons.svg` (Simple Icons, Devicon). Work without a bar shows no tiles.
 - `content/site.ts`: page title, description and the public address.
 
 ## Public address

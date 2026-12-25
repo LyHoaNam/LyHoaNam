@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { datedWork, education, type DatedWork } from "@/content/portfolio";
+import { techOf, type TechId } from "@/content/tech";
 import { useLanguage } from "./language-provider";
 import { observePassed } from "./observe-passed";
 import { useReveal } from "./use-reveal";
@@ -42,6 +43,26 @@ function useCurrentMonth(buildMonth: string) {
   return month;
 }
 
+function TechIcon({ id }: { id: TechId }) {
+  return <svg className={`tech-icon ${techOf(id).wide ? "is-wide" : ""}`} aria-hidden="true" focusable="false"><use href={`/tech-icons.svg#${id}`} /></svg>;
+}
+
+// Technologies inside a bar, below its title; what does not fit runs over the bar's edge.
+// The title is repeated unseen, so the tiles always start below it, also when it wraps.
+function Stickers({ id, label, tech }: { id: string; label: string; tech: TechId[] }) {
+  return (
+    <div className="tl-stickers" data-tech-for={`work-${id}`} data-active="false">
+      <b>{label}</b>
+      <div className={`tl-tiles ${tech.length > 16 ? "is-many" : ""}`}>
+        {tech.map((item, index) => {
+          const { name, short, tone } = techOf(item);
+          return <span className={`tl-tile tone-${tone}`} title={name} key={item} style={{ "--i": index } as CSSProperties}><TechIcon id={item} /><span>{short ?? name}</span></span>;
+        })}
+      </div>
+    </div>
+  );
+}
+
 function Chart({ buildMonth }: { buildMonth: string }) {
   const { t } = useLanguage();
   const ref = useReveal<HTMLDivElement>();
@@ -62,12 +83,13 @@ function Chart({ buildMonth }: { buildMonth: string }) {
     const label = t(chart.label);
     // Rough text width against the bar's length in the narrowest chart, about 280 px.
     const fits = ((end + 1 - start) / length) * 280 > label.length * 7.5 + 12;
-    const kind = `${chart.end ? "" : "is-ongoing"} ${chart.roughStart ? "is-rough" : ""} ${chart.roughEnd ? "is-rough-end" : ""} ${end - start < labelMonths ? "is-short" : ""} ${fits ? "" : "is-labelled"}`;
+    const kind = `${chart.end ? "" : "is-ongoing"} ${chart.roughStart ? "is-rough" : ""} ${chart.roughEnd ? "is-rough-end" : ""} ${end - start < labelMonths ? "is-short" : ""} ${end - start < 6 ? "is-tiny" : ""} ${fits ? "" : "is-labelled"}`;
     const wait = oldestFirst.indexOf(item) * 150;
     return (
       <div className={`tl-item ${kind}`} key={id} style={{ "--from": position(start), "--to": position(end + 1), "--wait": `${wait}ms` } as CSSProperties}>
         <div className="tl-bar" data-for={`work-${id}`}>{label}<i>{label}</i></div>
         {!fits && <span className="tl-label">{label}</span>}
+        {item.tech && <Stickers id={id} label={label} tech={item.tech} />}
       </div>
     );
   };
@@ -110,6 +132,8 @@ export function WorkTimeline({ buildMonth }: { buildMonth: string }) {
         // Work without known months has no bar.
         const bar = root.querySelector<HTMLElement>(`[data-for="${entry.id}"]`);
         if (bar) bar.dataset.active = isActive;
+        const tiles = root.querySelector<HTMLElement>(`[data-tech-for="${entry.id}"]`);
+        if (tiles) tiles.dataset.active = isActive;
       });
       // Only read where the browser has no scroll-driven animations.
       root.style.setProperty("--progress", String(Math.min(1, (active + 1) / datedWork.length)));
@@ -132,6 +156,11 @@ export function WorkTimeline({ buildMonth }: { buildMonth: string }) {
                 {item.lead && <p className="work-lead">{t(item.lead)}</p>}
                 {item.highlights && <ul className="work-highlights">{item.highlights.map((highlight) => <li key={highlight}>{t(highlight)}</li>)}</ul>}
                 {item.summary && <p className="work-text">{t(item.summary)}</p>}
+                {item.tech && (
+                  <ul className="tl-tech" aria-label={t("Technologies")}>
+                    {item.tech.map((id) => <li className={`tone-${techOf(id).tone}`} key={id}><TechIcon id={id} />{techOf(id).name}</li>)}
+                  </ul>
+                )}
               </li>
             ))}
           </ol>
