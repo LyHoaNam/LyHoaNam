@@ -1,230 +1,429 @@
 "use client";
 
-import { Canvas, ThreeEvent, useFrame, useThree } from "@react-three/fiber";
-import { ContactShadows, Html, Line, RoundedBox } from "@react-three/drei";
-import { Component, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { DeveloperModel, type Greeting } from "./developer-model";
+import { Canvas, useFrame, useThree } from "@react-three/fiber";
+import { Html, Line, RoundedBox } from "@react-three/drei";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
+import { SVGLoader } from "three/examples/jsm/loaders/SVGLoader.js";
+import { DeveloperModel } from "./developer-model";
 import { technologies, type HighlightedTechnology } from "@/content/portfolio";
+
+/** Shared with the stage, which owns dragging so that it works outside the canvas objects too. */
+export type StageControls = {
+  yaw: number;
+  pitch: number;
+  limit: number;
+  moved: boolean;
+  greet: () => void;
+  invalidate: () => void;
+};
 
 type SceneProps = {
   compact: boolean;
+  /** Not visible: stop rendering. */
   paused: boolean;
+  /** Visible but motionless: reduced motion or the visitor's pause button. */
+  still: boolean;
   reducedMotion: boolean;
-  onSelect: (id: string) => void;
+  controls: StageControls;
+  onReady: () => void;
+  onLost: () => void;
+  onRestored: () => void;
+  onGreet: () => void;
+  onOpenSkills: (groupId?: string) => void;
 };
 
-const COLORS = { screen: "#232a38" };
-const SCREEN_POSITION: [number, number, number] = [2.6, 2.65, -0.1];
-const ORBIT_CENTER: [number, number] = [SCREEN_POSITION[0], SCREEN_POSITION[1]];
-const ORBIT_RADIUS: [number, number] = [2.5, 2];
+type Vector = [number, number, number];
+type Layout = {
+  view: [number, number];
+  limit: number;
+  character: Vector;
+  characterScale: number;
+  screen: Vector;
+  screenScale: number;
+  orbit: [number, number];
+  logoScale: number;
+};
 
-function FloatingScreen({ onHover }: { onHover: (active: boolean) => void }) {
-  const code = [[-0.28, 0.57, 1.08, "#5ea9e8"], [0.25, 0.37, 1.42, "#7bcf78"], [-0.05, 0.17, 0.85, "#f3ba51"], [0.38, -0.03, 1.34, "#f07867"], [0.03, -0.23, 1.72, "#4fc8e9"], [0.42, -0.43, 1.04, "#9d82e6"], [-0.02, -0.63, 1.46, "#7bcf78"], [0.23, -0.83, 1.2, "#eec94f"]] as const;
+// World units visible at the character's depth. app/scene.css repeats `view` to place the HTML around the scene.
+const WIDE: Layout = { view: [8.6, 8.6], limit: .38, character: [-1.42, -.74, 0], characterScale: 1, screen: [2.18, 1.4, -.3], screenScale: .385, orbit: [1.44, 1.75], logoScale: .84 };
+const TALL: Layout = { view: [6.7, 9.9], limit: .35, character: [-.66, -1.64, 0], characterScale: .92, screen: [.05, 3.02, -.5], screenScale: .5, orbit: [2.35, 1.4], logoScale: .86 };
+const TALL_BELOW = .88;
+const FOV = 32;
+const layoutFor = (width: number, height: number) => width / Math.max(height, 1) < TALL_BELOW ? TALL : WIDE;
+
+/* ---------- Floating screen ---------- */
+
+const STEPS = ["plan", "build", "check", "ship"];
+const STEP_SECONDS = 1.9;
+const SCREEN_PIXELS: [number, number] = [1024, 600];
+const MONO = '700 {size}px "JetBrains Mono", "SFMono-Regular", Consolas, monospace';
+
+function drawSteps(canvas: HTMLCanvasElement, active: number, compact: boolean) {
+  const context = canvas.getContext("2d");
+  if (!context) return;
+  const [width, height] = SCREEN_PIXELS;
+  context.fillStyle = "#1f2736";
+  context.fillRect(0, 0, width, height);
+  context.textBaseline = "middle";
+  if (compact) {
+    context.textAlign = "center";
+    context.fillStyle = "#f8d96a";
+    context.font = MONO.replace("{size}", "230");
+    context.fillText(STEPS[active], width / 2, height * .45);
+    STEPS.forEach((_, index) => {
+      context.fillStyle = index === active ? "#f8d96a" : "#55617a";
+      context.beginPath();
+      context.arc(width / 2 + (index - 1.5) * 90, height * .82, 20, 0, Math.PI * 2);
+      context.fill();
+    });
+    return;
+  }
+  context.textAlign = "left";
+  const row = height / STEPS.length;
+  STEPS.forEach((step, index) => {
+    const middle = row * (index + .5);
+    const current = index === active;
+    if (current) {
+      context.fillStyle = "#f8d96a";
+      context.beginPath();
+      context.roundRect(36, middle - row * .43, width - 72, row * .86, 30);
+      context.fill();
+    }
+    context.font = MONO.replace("{size}", "104");
+    context.fillStyle = current ? "#18243a" : "#c9d1de";
+    context.fillText(step, 250, middle + 6);
+    context.fillStyle = current ? "#18243a" : index < active ? "#6fd08c" : "#7f8ba3";
+    context.fillText(index < active ? "✓" : index === 0 ? "•" : "→", 96, middle + 6);
+  });
+}
+
+function FloatingScreen({ layout, compact, still, onHover, onSelect }: { layout: Layout; compact: boolean; still: boolean; onHover: (active: boolean) => void; onSelect: () => void }) {
+  const invalidate = useThree((state) => state.invalidate);
+  const [step, setStep] = useState(0);
+  const elapsed = useRef(0);
+  const texture = useMemo(() => {
+    const canvas = document.createElement("canvas");
+    [canvas.width, canvas.height] = SCREEN_PIXELS;
+    const created = new THREE.CanvasTexture(canvas);
+    created.colorSpace = THREE.SRGBColorSpace;
+    created.anisotropy = 8;
+    return created;
+  }, []);
+  useEffect(() => {
+    let current = true;
+    const draw = () => {
+      if (!current) return;
+      drawSteps(texture.image as HTMLCanvasElement, step, compact);
+      texture.needsUpdate = true;
+      invalidate();
+    };
+    draw();
+    // Redraw once the web font is in; canvas text does not update by itself.
+    document.fonts?.ready.then(draw);
+    return () => { current = false; };
+  }, [texture, step, compact, invalidate]);
+  useFrame((_, delta) => {
+    if (still) return;
+    elapsed.current += Math.min(delta, .05);
+    if (elapsed.current >= STEP_SECONDS) { elapsed.current = 0; setStep((value) => (value + 1) % STEPS.length); }
+  });
   return (
-    <group name="FloatingScreen" onPointerEnter={(event) => { event.stopPropagation(); onHover(true); }} onPointerLeave={() => onHover(false)} position={SCREEN_POSITION} rotation={[0.05, -0.08, -0.035]} scale={.88}>
-      <object3D name="FloatingScreenAnchor" position={[0, -1.08, 0]} />
-      <RoundedBox args={[3.85, 2.25, 0.2]} radius={0.18} castShadow><meshStandardMaterial color="#777b89" roughness={0.3} metalness={0.18} /></RoundedBox>
-      <RoundedBox args={[3.55, 1.95, 0.07]} radius={0.11} position={[0, 0, 0.13]}><meshStandardMaterial color={COLORS.screen} roughness={0.42} /></RoundedBox>
-      <mesh position={[-1.31, -0.12, 0.18]}><planeGeometry args={[0.58, 1.47]} /><meshBasicMaterial color="#303849" /></mesh>
-      {["#ee5d56", "#f0ba45", "#58c970"].map((color, index) => <mesh key={color} position={[-1.48 + index * 0.2, 0.78, 0.2]}><circleGeometry args={[0.065, 16]} /><meshBasicMaterial color={color} /></mesh>)}
-      {Array.from({ length: 6 }, (_, index) => <group key={index} position={[-1.48, 0.47 - index * 0.23, 0.2]}><mesh><circleGeometry args={[0.05, 12]} /><meshBasicMaterial color={index % 2 ? "#f2c964" : "#a9b2c6"} /></mesh><mesh position={[0.24, 0, 0]}><planeGeometry args={[0.25 + (index % 3) * 0.08, 0.055]} /><meshBasicMaterial color="#737d90" /></mesh></group>)}
-      <mesh position={[-0.94, -0.12, 0.2]}><planeGeometry args={[0.025, 1.5]} /><meshBasicMaterial color="#4a5365" /></mesh>
-      {code.map(([x, y, width, color], index) => <RoundedBox key={index} args={[width, 0.075, 0.025]} radius={0.03} position={[x, y, 0.2]}><meshBasicMaterial color={color} /></RoundedBox>)}
+    <group position={layout.screen} rotation={[.03, -.1, -.02]} scale={layout.screenScale}
+      onPointerEnter={(event) => { event.stopPropagation(); onHover(true); }} onPointerLeave={() => onHover(false)}
+      onClick={(event) => { event.stopPropagation(); onSelect(); }}>
+      <object3D name="FloatingScreenAnchor" position={[0, -1.1, -.12]} />
+      <RoundedBox args={[3.75, 2.4, .2]} radius={.18}><meshStandardMaterial color="#777b89" roughness={.3} metalness={.18} /></RoundedBox>
+      <RoundedBox args={[3.5, 2.14, .07]} radius={.11} position={[0, 0, .1]}><meshStandardMaterial color="#1f2736" roughness={.5} /></RoundedBox>
+      <mesh position={[0, 0, .14]}><planeGeometry args={[3.3, 1.934]} /><meshBasicMaterial map={texture} toneMapped={false} /></mesh>
     </group>
   );
 }
 
 function Beam() {
   const beam = useRef<THREE.Mesh>(null);
-  const scratch = useMemo(() => ({ start: new THREE.Vector3(), end: new THREE.Vector3(), middle: new THREE.Vector3(), direction: new THREE.Vector3(), up: new THREE.Vector3(0, 1, 0) }), []);
+  const scratch = useMemo(() => ({ start: new THREE.Vector3(), end: new THREE.Vector3(), direction: new THREE.Vector3(), up: new THREE.Vector3(0, 1, 0) }), []);
   useFrame(({ scene }) => {
     const start = scene.getObjectByName("LaptopScreenAnchor");
     const end = scene.getObjectByName("FloatingScreenAnchor");
     if (!beam.current?.parent || !start || !end) return;
-    start.getWorldPosition(scratch.start); end.getWorldPosition(scratch.end);
-    beam.current.parent.worldToLocal(scratch.start); beam.current.parent.worldToLocal(scratch.end);
+    beam.current.parent.worldToLocal(start.getWorldPosition(scratch.start));
+    beam.current.parent.worldToLocal(end.getWorldPosition(scratch.end));
     scratch.direction.subVectors(scratch.end, scratch.start);
-    beam.current.position.copy(scratch.middle.addVectors(scratch.start, scratch.end).multiplyScalar(.5));
+    beam.current.position.addVectors(scratch.start, scratch.end).multiplyScalar(.5);
     beam.current.scale.set(1, scratch.direction.length(), 1);
     beam.current.quaternion.setFromUnitVectors(scratch.up, scratch.direction.normalize());
   });
-  return <mesh ref={beam} renderOrder={20}>
-    <cylinderGeometry args={[1.65, .13, 1, 32, 1, true]} />
-    <shaderMaterial transparent depthTest={false} depthWrite={false} blending={THREE.AdditiveBlending} side={THREE.DoubleSide}
-      vertexShader={`varying vec2 beamUv; void main() { beamUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`}
-      fragmentShader={`varying vec2 beamUv; void main() { float edge = pow(sin(beamUv.x * 3.14159265), 2.0); float fade = sin(beamUv.y * 3.14159265); gl_FragColor = vec4(1.0, .76, .22, .28 * edge * fade); }`} />
+  // Drawn first and blended by hand, so the light stays behind the head and the logos at every angle.
+  // Fading by viewing angle leaves no hard outline where the cone turns away.
+  return <mesh ref={beam} raycast={() => null} renderOrder={-1}>
+    <cylinderGeometry args={[.95, .1, 1, 32, 1, true]} />
+    <shaderMaterial depthWrite={false} depthTest={false} side={THREE.DoubleSide} blending={THREE.CustomBlending} blendSrc={THREE.OneFactor} blendDst={THREE.OneMinusSrcAlphaFactor}
+      vertexShader={`varying vec2 beamUv; varying vec3 beamNormal; varying vec3 beamView; void main() { beamUv = uv; vec4 view = modelViewMatrix * vec4(position, 1.0); beamNormal = normalMatrix * normal; beamView = -view.xyz; gl_Position = projectionMatrix * view; }`}
+      fragmentShader={`varying vec2 beamUv; varying vec3 beamNormal; varying vec3 beamView; void main() { float edge = pow(abs(dot(normalize(beamNormal), normalize(beamView))), 1.6); float fade = sin(beamUv.y * 3.14159265); float alpha = .3 * edge * fade; gl_FragColor = vec4(vec3(1.0, .80, .30) * alpha, alpha); }`} />
   </mesh>;
 }
 
-function LogoText({ children }: { children: React.ReactNode }) {
-  return <Html transform sprite center position={[0, 0, 0.22]} distanceFactor={6.7} style={{ pointerEvents: "none" }}><span className="tech-face-label">{children}</span></Html>;
+/* ---------- Technology logos ---------- */
+
+type LogoLayer = { path: string; color: string; depth: number; z?: number };
+// Official outlines, extruded. Some colours are darker than the brand, because the scene light brightens them.
+const LOGO_PATHS: Record<string, LogoLayer[]> = {
+  vue: [
+    { path: "M161.1 0L130.9 52.35 100.65 0H0l130.88 226.69L261.75 0z", color: "#41b883", depth: 30 },
+    { path: "M161.1 0L130.9 52.35 100.65 0H52.35l78.52 136.01L209.4 0z", color: "#35495e", depth: 30, z: 8 },
+  ],
+  claude: [{ path: "m4.7144 15.9555 4.7174-2.6471.079-.2307-.079-.1275h-.2307l-.7893-.0486-2.6956-.0729-2.3375-.0971-2.2646-.1214-.5707-.1215-.5343-.7042.0546-.3522.4797-.3218.686.0608 1.5179.1032 2.2767.1578 1.6514.0972 2.4468.255h.3886l.0546-.1579-.1336-.0971-.1032-.0972L6.973 9.8356l-2.55-1.6879-1.3356-.9714-.7225-.4918-.3643-.4614-.1578-1.0078.6557-.7225.8803.0607.2246.0607.8925.686 1.9064 1.4754 2.4893 1.8336.3643.3035.1457-.1032.0182-.0728-.164-.2733-1.3539-2.4467-1.445-2.4893-.6435-1.032-.17-.6194c-.0607-.255-.1032-.4674-.1032-.7285L6.287.1335 6.6997 0l.9957.1336.419.3642.6192 1.4147 1.0018 2.2282 1.5543 3.0296.4553.8985.2429.8318.091.255h.1579v-.1457l.1275-1.706.2368-2.0947.2307-2.6957.0789-.7589.3764-.9107.7468-.4918.5828.2793.4797.686-.0668.4433-.2853 1.8517-.5586 2.9021-.3643 1.9429h.2125l.2429-.2429.9835-1.3053 1.6514-2.0643.7286-.8196.85-.9046.5464-.4311h1.0321l.759 1.1293-.34 1.1657-1.0625 1.3478-.8804 1.1414-1.2628 1.7-.7893 1.36.0729.1093.1882-.0183 2.8535-.607 1.5421-.2794 1.8396-.3157.8318.3886.091.3946-.3278.8075-1.967.4857-2.3072.4614-3.4364.8136-.0425.0304.0486.0607 1.5482.1457.6618.0364h1.621l3.0175.2247.7892.522.4736.6376-.079.4857-1.2142.6193-1.6393-.3886-3.825-.9107-1.3113-.3279h-.1822v.1093l1.0929 1.0686 2.0035 1.8092 2.5075 2.3314.1275.5768-.3218.4554-.34-.0486-2.2039-1.6575-.85-.7468-1.9246-1.621h-.1275v.17l.4432.6496 2.3436 3.5214.1214 1.0807-.17.3521-.6071.2125-.6679-.1214-1.3721-1.9246L14.38 17.959l-1.1414-1.9428-.1397.079-.674 7.2552-.3156.3703-.7286.2793-.6071-.4614-.3218-.7468.3218-1.4753.3886-1.9246.3157-1.53.2853-1.9004.17-.6314-.0121-.0425-.1397.0182-1.4328 1.9672-2.1796 2.9446-1.7243 1.8456-.4128.164-.7164-.3704.0667-.6618.4008-.5889 2.386-3.0357 1.4389-1.882.929-1.0868-.0062-.1579h-.0546l-6.3385 4.1164-1.1293.1457-.4857-.4554.0608-.7467.2307-.2429 1.9064-1.3114Z", color: "#c8603f", depth: 3 }],
+  go: [{ path: "M1.811 10.231c-.047 0-.058-.023-.035-.059l.246-.315c.023-.035.081-.058.128-.058h4.172c.046 0 .058.035.035.07l-.199.303c-.023.036-.082.07-.117.07zM.047 11.306c-.047 0-.059-.023-.035-.058l.245-.316c.023-.035.082-.058.129-.058h5.328c.047 0 .07.035.058.07l-.093.28c-.012.047-.058.07-.105.07zm2.828 1.075c-.047 0-.059-.035-.035-.07l.163-.292c.023-.035.07-.07.117-.07h2.337c.047 0 .07.035.07.082l-.023.28c0 .047-.047.082-.082.082zm12.129-2.36c-.736.187-1.239.327-1.963.514-.176.046-.187.058-.34-.117-.174-.199-.303-.327-.548-.444-.737-.362-1.45-.257-2.115.175-.795.514-1.204 1.274-1.192 2.22.011.935.654 1.706 1.577 1.835.795.105 1.46-.175 1.987-.77.105-.13.198-.27.315-.434H10.47c-.245 0-.304-.152-.222-.35.152-.362.432-.97.596-1.274a.315.315 0 0 1 .292-.187h4.253c-.023.316-.023.631-.07.947a4.983 4.983 0 0 1-.958 2.29c-.841 1.11-1.94 1.8-3.33 1.986-1.145.152-2.209-.07-3.143-.77-.865-.655-1.356-1.52-1.484-2.595-.152-1.274.222-2.419.993-3.424.83-1.086 1.928-1.776 3.272-2.02 1.098-.2 2.15-.07 3.096.571.62.41 1.063.97 1.356 1.648.07.105.023.164-.117.2zm3.868 6.461c-1.064-.024-2.034-.328-2.852-1.029a3.665 3.665 0 0 1-1.262-2.255c-.21-1.32.152-2.489.947-3.529.853-1.122 1.881-1.706 3.272-1.95 1.192-.21 2.314-.095 3.33.595.923.63 1.496 1.484 1.648 2.605.198 1.578-.257 2.863-1.344 3.962-.771.783-1.718 1.273-2.805 1.495-.315.06-.63.07-.934.106zm2.78-4.72c-.011-.153-.011-.27-.034-.387-.21-1.157-1.274-1.81-2.384-1.554-1.087.245-1.788.935-2.045 2.033-.21.912.234 1.835 1.075 2.21.643.28 1.285.244 1.905-.07.923-.48 1.425-1.228 1.484-2.233z", color: "#00a3cc", depth: 2.4 }],
+  n8n: [{ path: "M21.4737 5.6842c-1.1772 0-2.1663.8051-2.4468 1.8947h-2.8955c-1.235 0-2.289.893-2.492 2.111l-.1038.623a1.263 1.263 0 0 1-1.246 1.0555H11.289c-.2805-1.0896-1.2696-1.8947-2.4468-1.8947s-2.1663.8051-2.4467 1.8947H4.973c-.2805-1.0896-1.2696-1.8947-2.4468-1.8947C1.1311 9.4737 0 10.6047 0 12s1.131 2.5263 2.5263 2.5263c1.1772 0 2.1663-.8051 2.4468-1.8947h1.4223c.2804 1.0896 1.2696 1.8947 2.4467 1.8947 1.1772 0 2.1663-.8051 2.4468-1.8947h1.0008a1.263 1.263 0 0 1 1.2459 1.0555l.1038.623c.203 1.218 1.257 2.111 2.492 2.111h.3692c.2804 1.0895 1.2696 1.8947 2.4468 1.8947 1.3952 0 2.5263-1.131 2.5263-2.5263s-1.131-2.5263-2.5263-2.5263c-1.1772 0-2.1664.805-2.4468 1.8947h-.3692a1.263 1.263 0 0 1-1.246-1.0555l-.1037-.623A2.52 2.52 0 0 0 13.9607 12a2.52 2.52 0 0 0 .821-1.4794l.1038-.623a1.263 1.263 0 0 1 1.2459-1.0555h2.8955c.2805 1.0896 1.2696 1.8947 2.4468 1.8947 1.3952 0 2.5263-1.131 2.5263-2.5263s-1.131-2.5263-2.5263-2.5263m0 1.2632a1.263 1.263 0 0 1 1.2631 1.2631 1.263 1.263 0 0 1-1.2631 1.2632 1.263 1.263 0 0 1-1.2632-1.2632 1.263 1.263 0 0 1 1.2632-1.2631M2.5263 10.7368A1.263 1.263 0 0 1 3.7895 12a1.263 1.263 0 0 1-1.2632 1.2632A1.263 1.263 0 0 1 1.2632 12a1.263 1.263 0 0 1 1.2631-1.2632m6.3158 0A1.263 1.263 0 0 1 10.1053 12a1.263 1.263 0 0 1-1.2632 1.2632A1.263 1.263 0 0 1 7.579 12a1.263 1.263 0 0 1 1.2632-1.2632m10.1053 3.7895a1.263 1.263 0 0 1 1.2631 1.2632 1.263 1.263 0 0 1-1.2631 1.2631 1.263 1.263 0 0 1-1.2632-1.2631 1.263 1.263 0 0 1 1.2632-1.2632", color: "#ea4b71", depth: 2.4 }],
+};
+
+const LOGO_SIZE = .74;
+const WIDE_LOGO_SIZE = .98; // Go and n8n are much wider than tall
+const ORBIT_SECONDS = 90;
+
+function PathLogo({ layers }: { layers: LogoLayer[] }) {
+  const parts = useMemo(() => {
+    const geometries = layers.map((layer) => {
+      const svg = new SVGLoader().parse(`<svg xmlns="http://www.w3.org/2000/svg"><path d="${layer.path}"/></svg>`);
+      const geometry = new THREE.ExtrudeGeometry(svg.paths.flatMap((path) => SVGLoader.createShapes(path)), { depth: layer.depth, bevelEnabled: false, curveSegments: 6 });
+      // SVG's y axis points down; a half turn keeps the triangle winding, unlike a mirror.
+      geometry.rotateX(Math.PI);
+      geometry.translate(0, 0, layer.depth / 2 + (layer.z ?? 0));
+      return geometry;
+    });
+    const bounds = new THREE.Box3();
+    geometries.forEach((geometry) => { geometry.computeBoundingBox(); if (geometry.boundingBox) bounds.union(geometry.boundingBox); });
+    const size = bounds.getSize(new THREE.Vector3()), center = bounds.getCenter(new THREE.Vector3());
+    const scale = Math.min(LOGO_SIZE / size.y, (size.x > size.y * 1.6 ? WIDE_LOGO_SIZE : LOGO_SIZE) / size.x);
+    return geometries.map((geometry, index) => ({ geometry: geometry.translate(-center.x, -center.y, 0).scale(scale, scale, scale), color: layers[index].color }));
+  }, [layers]);
+  useEffect(() => () => parts.forEach((part) => part.geometry.dispose()), [parts]);
+  return <>{parts.map((part) => <mesh key={part.color} geometry={part.geometry}><meshStandardMaterial color={part.color} roughness={.42} /></mesh>)}</>;
+}
+
+// The letters belong to the face's own texture, so they cannot drift away from it.
+function LetterFace({ text, z, size }: { text: string; z: number; size: number }) {
+  const texture = useMemo(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 256;
+    const context = canvas.getContext("2d");
+    if (context) {
+      context.fillStyle = "#fff";
+      context.font = '800 150px "Helvetica Neue", Arial, sans-serif';
+      const box = context.measureText(text);
+      const x = 128 - (box.actualBoundingBoxRight - box.actualBoundingBoxLeft) / 2;
+      const y = 128 + (box.actualBoundingBoxAscent - box.actualBoundingBoxDescent) / 2;
+      context.fillText(text, x, y);
+    }
+    const created = new THREE.CanvasTexture(canvas);
+    created.colorSpace = THREE.SRGBColorSpace;
+    created.anisotropy = 8;
+    return created;
+  }, [text]);
+  useEffect(() => () => texture.dispose(), [texture]);
+  return <mesh position={[0, 0, z]}><planeGeometry args={[size, size]} /><meshBasicMaterial map={texture} transparent toneMapped={false} /></mesh>;
 }
 
 function TechLogo({ id }: { id: string }) {
-  const viteShape = useMemo(() => { const shape = new THREE.Shape(); shape.moveTo(-0.44, 0.58); shape.lineTo(0.42, 0.43); shape.lineTo(0.02, -0.58); shape.lineTo(-0.14, -0.09); shape.lineTo(-0.42, -0.18); shape.closePath(); return shape; }, []);
-  const vueShape = useMemo(() => { const shape = new THREE.Shape(); shape.moveTo(-0.62, 0.48); shape.lineTo(0, -0.56); shape.lineTo(0.62, 0.48); shape.lineTo(0.29, 0.48); shape.lineTo(0, -0.05); shape.lineTo(-0.29, 0.48); shape.closePath(); return shape; }, []);
-  if (id === "typescript") return <><RoundedBox args={[0.92, 0.92, 0.36]} radius={0.16} castShadow><meshStandardMaterial color="#1673df" roughness={0.3} metalness={0.08} /></RoundedBox><LogoText>TS</LogoText></>;
-  if (id === "react") return <group>{[0, Math.PI / 3, -Math.PI / 3].map((rotation) => <mesh key={rotation} rotation={[0, 0, rotation]} scale={[1, 0.42, 1]}><torusGeometry args={[0.47, 0.055, 12, 36]} /><meshStandardMaterial color="#16b8e8" roughness={0.34} /></mesh>)}<mesh><sphereGeometry args={[0.13, 16, 12]} /><meshStandardMaterial color="#16b8e8" /></mesh></group>;
-  if (id === "next") return <><mesh rotation={[Math.PI / 2, 0, 0]} castShadow><cylinderGeometry args={[0.52, 0.52, 0.24, 32]} /><meshStandardMaterial color="#22242b" roughness={0.42} /></mesh><LogoText>N</LogoText></>;
-  if (id === "vue") return <group><mesh position={[0, 0, 0.03]}><shapeGeometry args={[vueShape]} /><meshStandardMaterial color="#40bc83" side={THREE.DoubleSide} /></mesh><mesh position={[0, 0.21, 0.08]} scale={0.48}><shapeGeometry args={[vueShape]} /><meshStandardMaterial color="#2d5065" side={THREE.DoubleSide} /></mesh></group>;
-  if (id === "nuxt") return <group>{[-0.28, 0, 0.28].map((x, index) => <mesh key={x} position={[x, index === 1 ? 0.08 : -0.02, index * 0.02]} rotation={[0, 0, Math.PI]}><coneGeometry args={[0.36, 0.75, 3]} /><meshStandardMaterial color={index === 1 ? "#00a86b" : "#00dc82"} roughness={0.36} /></mesh>)}</group>;
-  if (id === "tailwind") return <group>{[[-0.18, 0.2], [0.2, 0.2], [-0.18, -0.2], [0.2, -0.2]].map(([x, y], index) => <mesh key={index} position={[x, y, 0]} rotation={[0, 0, Math.PI / 2 + (index % 2 ? -0.26 : 0.26)]} scale={[1, 1.4, 1]}><capsuleGeometry args={[0.11, 0.42, 8, 12]} /><meshStandardMaterial color="#28bde9" roughness={0.32} /></mesh>)}</group>;
-  return <group><mesh rotation={[0, 0, -0.12]}><shapeGeometry args={[viteShape]} /><meshStandardMaterial color="#7353e8" side={THREE.DoubleSide} /></mesh><mesh position={[0.08, 0.08, 0.05]} rotation={[0, 0, -0.15]} scale={0.55}><shapeGeometry args={[viteShape]} /><meshStandardMaterial color="#ffd447" side={THREE.DoubleSide} /></mesh></group>;
+  if (id === "typescript") return <><RoundedBox args={[.7, .7, .2]} radius={.09}><meshStandardMaterial color="#3178c6" roughness={.4} /></RoundedBox><LetterFace text="TS" z={.106} size={.68} /></>;
+  if (id === "next") return <><mesh rotation={[Math.PI / 2, 0, 0]}><cylinderGeometry args={[.38, .38, .16, 40]} /><meshStandardMaterial color="#16181d" roughness={.5} /></mesh><LetterFace text="N" z={.086} size={.72} /></>;
+  if (id === "react") return <group>{[0, Math.PI / 3, -Math.PI / 3].map((rotation) => <group key={rotation} rotation={[0, 0, rotation]}><mesh scale={[1, .4, 1]}><torusGeometry args={[.38, .036, 10, 40]} /><meshStandardMaterial color="#0fa3d1" roughness={.4} /></mesh></group>)}<mesh><sphereGeometry args={[.085, 16, 12]} /><meshStandardMaterial color="#0fa3d1" /></mesh></group>;
+  if (id === "sql") return <group rotation={[.38, 0, 0]}>{[-.23, 0, .23].map((y) => <mesh key={y} position={[0, y, 0]}><cylinderGeometry args={[.32, .32, .18, 40]} /><meshStandardMaterial color="#d9822b" roughness={.45} /></mesh>)}</group>;
+  return LOGO_PATHS[id] ? <PathLogo layers={LOGO_PATHS[id]} /> : null;
 }
 
-const TECH_ORBIT_ANGLES: Record<string, number> = {
-  vite: 155,
-  nuxt: 116,
-  vue: 76,
-  tailwind: 24,
-  next: -24,
-  typescript: -67,
-  react: -119,
-};
-
-function pointOnTechOrbit(angle: number): [number, number, number] {
-  return [
-    ORBIT_CENTER[0] + Math.cos(angle) * ORBIT_RADIUS[0],
-    ORBIT_CENTER[1] + Math.sin(angle) * ORBIT_RADIUS[1],
-    Math.sin(angle) * .3 + .12,
-  ];
+// A rounded rectangle rather than an ellipse: logos and labels pass the screen's corners without covering them.
+// Sampled at equal distances, so the logos keep the same spacing all the way round.
+const ORBIT_SAMPLES = 180;
+const orbits = new Map<Layout, THREE.Vector3[]>();
+function orbitPoints(layout: Layout) {
+  let points = orbits.get(layout);
+  if (!points) {
+    const square = (value: number) => Math.sign(value) * Math.abs(value) ** .64;
+    const curve = new THREE.CatmullRomCurve3(Array.from({ length: 120 }, (_, index) => {
+      const angle = Math.PI / 2 + (index / 120) * Math.PI * 2;
+      return new THREE.Vector3(layout.screen[0] + square(Math.cos(angle)) * layout.orbit[0], layout.screen[1] + .16 + square(Math.sin(angle)) * layout.orbit[1], layout.screen[2]);
+    }), true);
+    curve.arcLengthDivisions = 720;
+    points = curve.getSpacedPoints(ORBIT_SAMPLES);
+    orbits.set(layout, points);
+  }
+  return points;
 }
 
-function TechnologyObject({ tech, index, paused, reducedMotion, onSelect, onHover }: { tech: HighlightedTechnology; index: number; paused: boolean; reducedMotion: boolean; onSelect: (id: string) => void; onHover: (active: boolean) => void }) {
+function pointOnOrbit(layout: Layout, turn: number, target: THREE.Vector3) {
+  const points = orbitPoints(layout);
+  const place = (((turn % 1) + 1) % 1) * ORBIT_SAMPLES;
+  const index = Math.min(Math.floor(place), ORBIT_SAMPLES - 1);
+  return target.lerpVectors(points[index], points[index + 1], place - index);
+}
+
+function TechnologyObject({ tech, index, layout, still, label, onSelect, onHover }: { tech: HighlightedTechnology; index: number; layout: Layout; still: boolean; label: boolean; onSelect: () => void; onHover: (active: boolean) => void }) {
   const group = useRef<THREE.Group>(null);
-  const startAngle = THREE.MathUtils.degToRad(TECH_ORBIT_ANGLES[tech.id] ?? index * (360 / technologies.length));
-  const anchor = pointOnTechOrbit(startAngle);
+  const logo = useRef<THREE.Group>(null);
   const elapsed = useRef(0);
-  const baseScale = tech.id === "tailwind" ? 0.82 : tech.id === "react" ? 0.86 : 0.76;
+  const invalidate = useThree((state) => state.invalidate);
+  const [hovered, setHovered] = useState(false);
+  const [pressed, setPressed] = useState(false);
+  const start = index / technologies.length;
+  const emphasis = pressed ? .92 : hovered ? 1.16 : 1;
+  useEffect(() => { invalidate(); }, [emphasis, invalidate]);
+  useEffect(() => {
+    if (!pressed) return;
+    // Drags and taps can end anywhere on the page.
+    const release = () => setPressed(false);
+    window.addEventListener("pointerup", release);
+    window.addEventListener("pointercancel", release);
+    return () => { window.removeEventListener("pointerup", release); window.removeEventListener("pointercancel", release); };
+  }, [pressed]);
   useFrame((_, delta) => {
-    if (!group.current || paused) return;
-    if (!reducedMotion) elapsed.current += Math.min(delta, .05);
-    const angle = startAngle + elapsed.current * .075;
-    const [x, y, z] = pointOnTechOrbit(angle);
-    const depth = Math.sin(angle) * .18;
-    group.current.position.set(x, y, z + depth);
-    group.current.rotation.y = reducedMotion ? -0.08 : Math.sin(elapsed.current * 0.45 + index) * 0.2;
-    group.current.rotation.z = Math.sin(angle) * 0.06;
-    group.current.scale.setScalar(baseScale * (1 + depth * 0.08));
+    if (!group.current || !logo.current) return;
+    if (!still) elapsed.current += Math.min(delta, .05);
+    pointOnOrbit(layout, start + elapsed.current / ORBIT_SECONDS, group.current.position);
+    logo.current.rotation.y = Math.sin(elapsed.current * .45 + index) * .22;
+    const scale = THREE.MathUtils.damp(logo.current.scale.x, emphasis, 18, Math.min(delta, .05));
+    logo.current.scale.setScalar(Math.abs(scale - emphasis) < .002 ? emphasis : scale);
+    if (scale !== emphasis) invalidate();
   });
   return (
-    <group ref={group} position={anchor} scale={baseScale}>
-      <group onClick={(event) => { event.stopPropagation(); onSelect(tech.id); }} onPointerEnter={(event) => { event.stopPropagation(); onHover(true); }} onPointerLeave={() => onHover(false)}><TechLogo id={tech.id} /><mesh><sphereGeometry args={[0.78, 12, 10]} /><meshBasicMaterial transparent opacity={0} depthWrite={false} /></mesh></group>
-      <Html center position={[0, -0.78, 0]} distanceFactor={7.6} style={{ pointerEvents: "none" }}><span className="scene-label">{tech.name}</span></Html>
+    <group ref={group}>
+      <group scale={layout.logoScale} onClick={(event) => { event.stopPropagation(); onSelect(); }}
+        onPointerDown={() => setPressed(true)}
+        onPointerEnter={(event) => { event.stopPropagation(); if (event.pointerType !== "touch") setHovered(true); onHover(true); }} onPointerLeave={() => { setHovered(false); onHover(false); }}>
+        <group ref={logo}><TechLogo id={tech.id} /></group>
+        <mesh visible={false}><sphereGeometry args={[.5, 12, 10]} /></mesh>
+      </group>
+      {label && <Html center position={[0, -.52 * layout.logoScale, 0]} zIndexRange={[3, 0]} style={{ pointerEvents: "none" }}><span className={`scene-label ${hovered || pressed ? "is-active" : ""}`} aria-hidden="true">{tech.name}</span></Html>}
     </group>
   );
 }
 
-function OrbitPaths({ compact }: { compact: boolean }) {
-  if (compact) return null;
-  return <group>{[0, 1, 2].map((ring) => { const points = Array.from({ length: 96 }, (_, index) => { const angle = (index / 95) * Math.PI * 2; return new THREE.Vector3(ORBIT_CENTER[0] + Math.cos(angle) * (ORBIT_RADIUS[0] + ring * .16), ORBIT_CENTER[1] + Math.sin(angle) * (ORBIT_RADIUS[1] + ring * .1), Math.sin(angle) * .3 - .12 - ring * .1); }); return <Line key={ring} points={points} color="#a9c0d2" opacity={0.24 - ring * 0.045} transparent lineWidth={0.72} />; })}{[[5.4, 3.4, 0.1], [4.9, 1, 0.35], [.55, 4.05, -0.2], [.2, 1.25, 0.2]].map((position, index) => <mesh key={index} position={position as [number, number, number]} rotation={[0.4, 0.5, index]}><dodecahedronGeometry args={[0.16 + (index % 2) * 0.05, 0]} /><meshStandardMaterial color={["#52c95d", "#f6b83f", "#58a5ee", "#38c5aa"][index]} roughness={0.35} /></mesh>)}</group>;
+function OrbitPath({ layout }: { layout: Layout }) {
+  const points = useMemo(() => orbitPoints(layout).map((point) => point.clone().setZ(point.z - .25)), [layout]);
+  return <Line points={points} color="#8fb0c4" opacity={.45} transparent lineWidth={1.2} dashed dashSize={.09} gapSize={.09} raycast={() => null} />;
 }
 
-function SceneFraming({ compact }: { compact: boolean }) {
-  const { camera, size } = useThree();
+/* ---------- Scene ---------- */
+
+function GroundShadow({ position, size }: { position: Vector; size: [number, number] }) {
+  const texture = useMemo(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 128;
+    const context = canvas.getContext("2d");
+    if (context) {
+      const gradient = context.createRadialGradient(64, 64, 0, 64, 64, 64);
+      gradient.addColorStop(0, "rgba(45,60,89,.42)");
+      gradient.addColorStop(1, "rgba(45,60,89,0)");
+      context.fillStyle = gradient;
+      context.fillRect(0, 0, 128, 128);
+    }
+    return new THREE.CanvasTexture(canvas);
+  }, []);
+  return <mesh position={position} raycast={() => null}><planeGeometry args={size} /><meshBasicMaterial map={texture} transparent depthWrite={false} toneMapped={false} /></mesh>;
+}
+
+function Framing({ layout }: { layout: Layout }) {
+  const { camera, size, invalidate } = useThree();
   useEffect(() => {
     if (!(camera instanceof THREE.PerspectiveCamera)) return;
-    camera.fov = compact ? 54 : 47;
     const aspect = size.width / Math.max(size.height, 1);
-    camera.position.x = .9;
-    camera.position.z = Math.max(11.7, 8.9 / aspect / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))));
+    const height = Math.max(layout.view[1], layout.view[0] / aspect);
+    camera.fov = FOV;
+    camera.position.set(0, 0, height / (2 * Math.tan(THREE.MathUtils.degToRad(FOV / 2))));
+    camera.rotation.set(0, 0, 0);
     camera.updateProjectionMatrix();
-  }, [camera, size.width, size.height, compact]);
+    invalidate();
+  }, [camera, size.width, size.height, layout, invalidate]);
   return null;
 }
 
-function SceneContents({ compact, paused, reducedMotion, onSelect, onReady }: SceneProps & { onReady: () => void }) {
+function SceneContents({ compact, still, reducedMotion, controls, onReady, onGreet, onOpenSkills }: SceneProps) {
+  const { size, gl, invalidate } = useThree();
+  const layout = layoutFor(size.width, size.height);
   const presentation = useRef<THREE.Group>(null);
-  const greeting = useRef<Greeting>({ request: () => {} });
-  const drag = useRef({ pointer: -1, x: 0, y: 0, lastX: 0, lastY: 0, moved: false, cancelled: false });
-  const target = useRef(new THREE.Vector2());
-  const hovered = useRef<string | null>(null);
-  const leaveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const hover = (id: string, active: boolean) => {
-    clearTimeout(leaveTimer.current);
-    if (active) {
-      if (hovered.current !== id) { hovered.current = id; greeting.current.request(); }
-    } else {
-      leaveTimer.current = setTimeout(() => { hovered.current = null; }, 100);
-    }
+  const frames = useRef(0);
+  const [tapped, setTapped] = useState<HighlightedTechnology | null>(null);
+
+  useEffect(() => {
+    controls.invalidate = invalidate;
+    controls.limit = layout.limit;
+    controls.yaw = THREE.MathUtils.clamp(controls.yaw, -layout.limit, layout.limit);
+    return () => { controls.invalidate = () => {}; };
+  }, [controls, invalidate, layout]);
+  useEffect(() => { invalidate(); }, [invalidate, still, compact, tapped]);
+  useEffect(() => {
+    if (!tapped) return;
+    // Small screens hide resting labels: name the logo first, then let the drawer cover the scene.
+    const open = window.setTimeout(() => onOpenSkills(tapped.skillGroupId), 260);
+    const hide = window.setTimeout(() => setTapped(null), 2500);
+    return () => { window.clearTimeout(open); window.clearTimeout(hide); };
+  }, [tapped, onOpenSkills]);
+
+  const hover = (active: boolean) => { gl.domElement.style.cursor = active ? "pointer" : ""; };
+  const press = (action: () => void) => () => { if (!controls.moved) action(); };
+  const selectTechnology = (tech: HighlightedTechnology) => {
+    if (compact) setTapped(tech);
+    else onOpenSkills(tech.skillGroupId);
   };
-  useEffect(() => () => clearTimeout(leaveTimer.current), []);
-  const select = (id: string) => { if (!drag.current.moved && !drag.current.cancelled) onSelect(id); };
-  const onPointerDown = (event: ThreeEvent<PointerEvent>) => {
-    if (!event.isPrimary || event.button !== 0) return;
-    drag.current = { pointer: event.pointerId, x: event.clientX, y: event.clientY, lastX: event.clientX, lastY: event.clientY, moved: false, cancelled: false };
-    (event.target as Element).setPointerCapture(event.pointerId);
-  };
-  const onPointerMove = (event: ThreeEvent<PointerEvent>) => {
-    const state = drag.current;
-    if (state.pointer !== event.pointerId || state.cancelled) return;
-    const dx = event.clientX - state.x, dy = event.clientY - state.y;
-    if (!state.moved && Math.hypot(dx, dy) < 7) return;
-    if (!state.moved && event.pointerType === "touch" && Math.abs(dy) > Math.abs(dx)) {
-      state.cancelled = true; (event.target as Element).releasePointerCapture(event.pointerId); return;
-    }
-    state.moved = true;
-    target.current.y = THREE.MathUtils.clamp(target.current.y + (event.clientX - state.lastX) * .006, compact ? -.5 : -1.65, compact ? .5 : 1.65);
-    target.current.x = THREE.MathUtils.clamp(target.current.x + (event.clientY - state.lastY) * .0025, -.14, .12);
-    state.lastX = event.clientX; state.lastY = event.clientY;
-  };
-  const release = (event: ThreeEvent<PointerEvent>) => {
-    if (drag.current.pointer !== event.pointerId) return;
-    drag.current.pointer = -1;
-    (event.target as Element).releasePointerCapture(event.pointerId);
-  };
+
   useFrame((_, delta) => {
-    if (!presentation.current || paused) return;
+    if (frames.current < 3) {
+      frames.current++;
+      invalidate();
+      if (frames.current === 3) onReady();
+    }
+    if (!presentation.current) return;
+    const { rotation } = presentation.current;
     const step = Math.min(delta, .05);
-    presentation.current.rotation.x = THREE.MathUtils.damp(presentation.current.rotation.x, target.current.x, 12, step);
-    presentation.current.rotation.y = THREE.MathUtils.damp(presentation.current.rotation.y, target.current.y, 12, step);
+    rotation.x = reducedMotion ? controls.pitch : THREE.MathUtils.damp(rotation.x, controls.pitch, 12, step);
+    rotation.y = reducedMotion ? controls.yaw : THREE.MathUtils.damp(rotation.y, controls.yaw, 12, step);
+    if (Math.abs(rotation.y - controls.yaw) + Math.abs(rotation.x - controls.pitch) > .0005) invalidate();
   });
-  const reset = () => { target.current.set(0, 0); drag.current.moved = false; drag.current.cancelled = false; };
+
   return (
     <>
-      <SceneFraming compact={compact} />
+      <Framing layout={layout} />
       <ambientLight intensity={.65} />
       <hemisphereLight color="#fffaf0" groundColor="#b3bbc7" intensity={1.1} />
-      <directionalLight position={[-4, 7, 7]} intensity={2.3} color="#fff0de" castShadow={!compact} shadow-mapSize-width={1024} shadow-mapSize-height={1024} shadow-bias={-.0005} />
+      <directionalLight position={[-4, 7, 7]} intensity={2.3} color="#fff0de" castShadow={!compact} shadow-mapSize-width={1024} shadow-mapSize-height={1024} shadow-bias={-.0005} shadow-normalBias={.02} />
       <directionalLight position={[5, 1, 5]} intensity={.8} color="#d9e9ff" />
       <directionalLight position={[0, 5, -4]} intensity={1.5} color="#fff0df" />
-      <group ref={presentation} scale={compact ? .78 : .88} position={[compact ? .18 : .15, -.08, 0]}
-        onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={release}
-        onPointerCancel={(event) => { drag.current.cancelled = true; release(event); }}>
-        <Beam /><OrbitPaths compact={compact} /><FloatingScreen onHover={(active) => hover("screen", active)} />
-        <DeveloperModel paused={paused} reducedMotion={reducedMotion} greeting={greeting} onReady={onReady} onHover={(active) => hover("character", active)} onSelect={() => select("character")} />
-        {technologies.map((tech, index) => <TechnologyObject key={tech.id} tech={tech} index={index} paused={paused} reducedMotion={reducedMotion} onSelect={select} onHover={(active) => hover(tech.id, active)} />)}
-        {!compact && <ContactShadows frames={1} position={[-1.5, -4.05, .4]} opacity={.18} scale={7} blur={3.5} far={3} />}
+      <group ref={presentation}>
+        <GroundShadow position={[layout.character[0] + .55, layout.character[1] - 2.88 * layout.characterScale, 0]} size={[3.4, .5]} />
+        <OrbitPath layout={layout} />
+        <FloatingScreen layout={layout} compact={compact} still={still} onHover={hover} onSelect={press(() => onOpenSkills("ai"))} />
+        <DeveloperModel still={still} reducedMotion={reducedMotion} position={layout.character} scale={layout.characterScale} greet={controls} onHover={hover} onGreet={onGreet} onSelect={press(onGreet)} />
+        <Beam />
+        {technologies.map((tech, index) => <TechnologyObject key={tech.id} tech={tech} index={index} layout={layout} still={still} label={!compact || tapped?.id === tech.id} onSelect={press(() => selectTechnology(tech))} onHover={hover} />)}
       </group>
-      <Html fullscreen style={{ pointerEvents: "none" }}><button className="wave-control" type="button" onClick={() => greeting.current.request()} style={{ pointerEvents: "auto" }} disabled={reducedMotion}>Say hello 👋</button><button className="reset-view" type="button" onClick={reset} style={{ pointerEvents: "auto" }}>Reset view</button></Html>
     </>
   );
 }
 
-class SceneBoundary extends Component<{ children: ReactNode; onError: () => void }, { failed: boolean }> {
-  state = { failed: false };
-  static getDerivedStateFromError() { return { failed: true }; }
-  componentDidCatch() { this.props.onError(); }
-  render() { return this.state.failed ? null : this.props.children; }
+function ContextWatch({ onLost, onRestored }: { onLost: () => void; onRestored: () => void }) {
+  const canvas = useThree((state) => state.gl.domElement);
+  const invalidate = useThree((state) => state.invalidate);
+  useEffect(() => {
+    const lost = (event: Event) => { event.preventDefault(); onLost(); };
+    canvas.addEventListener("webglcontextlost", lost);
+    const restored = () => { onRestored(); invalidate(); };
+    canvas.addEventListener("webglcontextrestored", restored);
+    return () => { canvas.removeEventListener("webglcontextlost", lost); canvas.removeEventListener("webglcontextrestored", restored); };
+  }, [canvas, invalidate, onLost, onRestored]);
+  return null;
 }
 
 export default function HeroScene(props: SceneProps) {
-  const [status, setStatus] = useState<"loading" | "ready" | "failed">("loading");
-  const ready = useCallback(() => setStatus("ready"), []);
-  const failed = useCallback(() => setStatus("failed"), []);
-  useEffect(() => {
-    if (status !== "loading") return;
-    const timeout = window.setTimeout(failed, 15000);
-    return () => window.clearTimeout(timeout);
-  }, [status, failed]);
-  if (status === "failed") return <div className="scene-fallback" role="status"><p>The 3D workspace couldn’t load. You can still explore every skill using the portfolio controls.</p></div>;
-  return <>
-    {status === "loading" && <div className="scene-loading" role="status">Preparing the interactive workspace…</div>}
-    <SceneBoundary onError={failed}>
-      <Canvas className="hero-canvas" camera={{ position: [0, .75, 11.7], fov: props.compact ? 54 : 47 }} dpr={props.compact ? [1, 1.5] : [1, 1.65]} gl={{ alpha: true, antialias: true, powerPreference: "high-performance" }} shadows={!props.compact} frameloop={props.paused && status === "ready" ? "never" : "always"} fallback={<div className="scene-fallback">The interactive scene is unavailable. All portfolio content remains accessible.</div>}>
-        <Suspense fallback={null}><SceneContents {...props} onReady={ready} /></Suspense>
-      </Canvas>
-    </SceneBoundary>
-  </>;
+  const [drawn, setDrawn] = useState(false);
+  const { onReady } = props;
+  const ready = useMemo(() => () => { setDrawn(true); onReady(); }, [onReady]);
+  return (
+    <Canvas className="hero-canvas" aria-hidden="true" camera={{ position: [0, 0, 14], fov: FOV }} dpr={props.compact ? [1, 1.75] : [1, 2]}
+      gl={{ alpha: true, antialias: true, powerPreference: "high-performance" }} shadows={!props.compact}
+      frameloop={props.paused && drawn ? "never" : props.still && drawn ? "demand" : "always"}>
+      <ContextWatch onLost={props.onLost} onRestored={props.onRestored} />
+      <Suspense fallback={null}><SceneContents {...props} onReady={ready} /></Suspense>
+    </Canvas>
+  );
 }

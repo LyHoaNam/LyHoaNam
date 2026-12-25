@@ -1,29 +1,39 @@
 # Developer character
 
-`developer.blend` is the editable Blender 4.5 master; `../../public/models/developer.glb` is the runtime asset. Open the master for further mesh or rig editing. Original reference PNGs remain in `docs/3d`.
+Runtime asset: `../../public/models/developer.glb`. It is modelled on the design images in `docs/3d` (main reference: `character.png`).
 
-## Export an edited master
+| File | Purpose |
+| --- | --- |
+| `build_character_v2.py`, `sculpt.py` | Generator: sculpts every part, rigs the arms, bakes soft shading into vertex colours |
+| `developer-v2.blend` | Generated Blender 5.3 scene, for viewing or manual edits |
+| `developer-v2-export.glb` | Dense export, input of the runtime build (not in git) |
+| `build_character.py`, `export_character.py`, `developer.blend`, `developer-export.glb` | Version 1, no longer used by the site |
 
-Run from the repository root, replacing `blender` with your Blender executable:
+## Rebuild
+
+`build_character_v2.py` runs in Blender 5.3 or in any Python with the `bpy` package, and overwrites `developer-v2.blend`. From the repository root:
 
 ```sh
-blender --background art/character/developer.blend --python art/character/export_character.py
+blender --background --python art/character/build_character_v2.py
+node scripts/build-character.mjs
 node scripts/verify-character.mjs
 ```
 
-The export script does not regenerate geometry or overwrite the master. Save manual edits in Blender before exporting. Authoring lights and camera are excluded from the GLB; the runtime uses its existing R3F lighting.
+To use manual edits of `developer-v2.blend` instead, export it from Blender as `developer-v2-export.glb` (glTF binary, no animations, active vertex colour) and run the two Node scripts.
 
-`build_character.py` records the initial authoring construction. It refuses to overwrite an existing master unless passed `-- --rebuild`. That explicit rebuild discards manual edits, so normally use the export command above. The generator was executed and its Cycles render inspected; it is not an untested modeling recipe.
+`build-character.mjs` writes both clips, simplifies the sculpt and applies meshopt. `verify-character.mjs` checks size, names, skin weights, the neck under head sway, and every frame of the wave including both cross-fades. After a visible change, render `public/models/developer-poster.webp` again: it is the still image for browsers without WebGL.
 
 ## Runtime contract
 
-- glTF axes: +X right, +Y up, +Z toward the laptop/front. Blender uses +Z up and -Y forward. The exporter performs this conversion.
-- Origin: center of the seated torso near the neck/shoulder region; no ground-origin assumption. Model dimensions are stylized scene units (approximately 5.5 units tall), not anatomical meters.
-- Character, chair, trousers, shoes and laptop share the same authored coordinate system. The R3F placement transform is in `components/developer-model.tsx`.
-- `LaptopScreenAnchor` is an empty at the upper center of the laptop display. The R3F beam resolves both anchors into its parent space every frame.
-- `DeveloperRig` contains shoulder, elbow, wrist, and five finger bones on each side.
-- `Idle`: subtle typing/rest loop. `Wave`: 3.1333 seconds including lift and complete return. Play once, do not trim off its return.
-- Materials are embedded metallic/roughness materials; no image textures or external texture URLs are required.
-- Static meshes are batched by material; connected hand meshes are decimated before skinning.
-
-Browser evidence and honest visual limitations are recorded in `docs/3d/reviews/comparison.md`.
+- Axes: +X right, +Y up, +Z towards the laptop. The origin is near the neck; there is no ground at zero.
+- `Torso` > `TorsoPose` > `Head` > `HeadPose`. Animate `Torso` (breathing) and `Head` (sway up to 3°). `TorsoPose` and `HeadPose` hold fixed offsets, including the head's turn and tilt.
+- `EyeL`, `EyeR`: the whites. They stay still; their local x/y lie on the face.
+  - `PupilL`, `PupilR`: iris, pupil and catchlight in one unlit mesh. Slide it from its authored position for gaze; `userData.gaze` = `[maxX, maxY, z drop per x]`.
+  - `LidL`, `LidR`, `LashL`, `LashR`: morph target `Blink`, 0 open to 1 shut. Give all four the same value.
+- Eye size is chosen with `EYE_STYLE` (`A` small, `B` medium, `C` default, `oval` solid black); set `CHARACTER_OUT` to another folder when trying one.
+- Materials are named by part (`Skin`, `Hair`, `Shirt`, ...). Vertex colours contain the baked shading, so keep the materials. There are no textures.
+- `DeveloperRig`: `Shoulder`, `Elbow`, `Twist`, `Wrist`, `Finger0-4` and `Tip0-4` for each side. `L` is the waving hand, on the left of the picture.
+- The hands are modelled open. The clips curl them onto the keys, and the file's resting pose is the first `Idle` frame.
+- `Idle`: 4.8 second typing loop. `Wave`: 3.2 seconds, played once to the end, because it includes the return.
+- `LaptopScreenAnchor`: upper centre of the laptop lid, where the light beam starts.
+- The hero turns the model by about 20° to each side. The back is closed but is not detailed for close viewing.

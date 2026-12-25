@@ -22,7 +22,7 @@ Use the existing local references directly; no reference restoration or duplicat
 
 Use the concept sheet for identity and the seated views for pose; use `default.png` for the default composition and the wave image for animation. Resolve differences between illustrations into one consistent model. Do not copy concept-sheet headings, annotations, or inconsistent logo labels into the scene.
 
-[docs/PROJECT-SPEC.md](docs/PROJECT-SPEC.md) defines site behavior and the seven technology choices. Preserve TypeScript, React, Next.js, Vue, Nuxt, Tailwind CSS, and Vite from `content/portfolio.ts`, even where the illustrations show other logos.
+The project specification (kept outside this repository) defines site behavior and the seven technology choices. Preserve TypeScript, React, Next.js, Vue, Nuxt, Tailwind CSS, and Vite from `content/portfolio.ts`, even where the illustrations show other logos.
 
 ## Current source and replacement boundaries
 

@@ -1,0 +1,277 @@
+/* Motion: the AI loop, the work timeline and lines that draw once.
+   Only transform, opacity and clip-path move. Without JavaScript everything is in its final state. */
+:root {
+  --t-press: 140ms;   /* hover, press */
+  --t-mark: 520ms;    /* marker wipe, underline, bar state */
+  --t-travel: 760ms;  /* one note along one connector */
+  --t-draw: 900ms;    /* timeline bars, long lines */
+  --e-out: cubic-bezier(.2, .8, .2, 1);      /* settles: blocks, wipes */
+  --e-travel: cubic-bezier(.6, .05, .3, 1);  /* leaves and arrives: notes */
+  --stagger: 110ms;
+}
+
+/* ============ PRIMITIVE 1: marker ============
+   The filled copy sits on top and is revealed by clip-path, so text is always
+   dark-on-yellow or light-on-dark, never in between. */
+.mark { position: relative; display: inline-block; padding: 0 .16em; margin: 0 -.02em; }
+.mark::after { position: absolute; inset: 0; padding: inherit; content: attr(data-text); content: attr(data-text) / ""; color: var(--mark-ink, var(--ink)); background: var(--mark-bg, var(--beam)); clip-path: inset(0 0 0 0); transition: clip-path var(--t-mark) var(--e-out); }
+[data-reveal="armed"] .mark::after, .mark[data-on="false"]::after { clip-path: inset(0 100% 0 0); }
+
+/* ============ AI: lead statement ============ */
+.ai .section-heading { display: block; }
+.section-heading .ai-lead { max-width: none; margin: 1.6rem 0 0; font-weight: 900; font-size: clamp(1.75rem, 3.7vw, 3.2rem); line-height: 1.2; letter-spacing: -.035em; text-wrap: pretty; }
+html[lang="vi"] .section-heading .ai-lead { line-height: 1.32; }
+
+/* ============ AI: loop diagram ============ */
+.loop-bar { font-weight: 900; display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 2.75rem; }
+.loop-toggle { display: inline-flex; flex: none; min-height: 2.75rem; padding: .3rem 1rem; align-items: center; gap: .5rem; background: var(--paper); border: 1.5px solid var(--navy); border-radius: 999px; font-weight: 600; font-size: .95rem; cursor: pointer; }
+.loop-toggle:hover { background: var(--cream); }
+.loop-toggle[hidden] { display: none; }
+
+.loop-flow { --gap: 4.75rem; position: relative; display: grid; grid-template-columns: minmax(0, 1.62fr) var(--gap) minmax(0, 1fr) var(--gap) minmax(0, 1fr); grid-template-rows: 3rem auto auto; margin-top: .75rem; gap: 0; }
+.station { position: relative; z-index: 1; padding: 1.2rem 1.25rem; border-radius: .8rem; }
+.station::before, .station::after { position: absolute; z-index: -1; inset: 0; content: ""; border-radius: inherit; }
+.station::before { background: var(--red); transition: transform 260ms var(--e-out); }
+.station::after { background: var(--face, var(--paper)); border: 1.5px solid var(--navy); }
+.station[data-s="go"]::before { transform: translate(6px, 6px); } /* only the hard shadow slides out, the card stays put */
+.loop-lead, .loop-build { display: flex; flex-direction: column; }
+.station h4 { font-size: 1.15rem; }
+.station p { margin-top: .4rem; }
+.loop-reviewers { grid-area: 2 / 1; }
+.loop-lead { --face: var(--beam); grid-area: 2 / 3; }
+.loop-build { --face: var(--navy); grid-area: 2 / 5; color: var(--paper); }
+
+.loop-reviewers ul { display: grid; margin-top: .35rem; }
+.loop-reviewers li { position: relative; isolation: isolate; display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); align-items: center; gap: 0 .75rem; min-height: 3rem; padding: .4rem 0; line-height: 1.4; }
+.loop-reviewers li + li { border-top: 1px solid var(--line); }
+.loop-reviewers strong { font-weight: 600; }
+.loop-reviewers li::before { position: absolute; z-index: -1; inset: 3px -.7rem; content: ""; background: var(--cream); border-radius: .4rem; transform: scaleX(0); transform-origin: left; transition: transform 380ms var(--e-out) calc(var(--i) * 180ms); }
+.loop-reviewers li[data-s="go"]::before, .loop-reviewers li[data-s="done"]::before { transform: none; }
+
+/* ============ PRIMITIVE 2: connector ============
+   .track is the line. .run is an overlay as long as the track that slides in from
+   one end with a note at its head. Percent translation = track length, so no
+   measuring in JS and only transform is animated. */
+.track { position: absolute; display: block; }
+.track::before { position: absolute; content: ""; background: var(--navy); }
+.track.right, .track.left { right: 0; left: 0; height: 2px; }
+.track.down, .track.up { top: 0; bottom: 0; width: 2px; }
+.track.right::before, .track.left::before, .track.down::before, .track.up::before { inset: 0; }
+.track.red::before { background: var(--red-deep); }
+.track.head::after { position: absolute; width: .6rem; height: .6rem; content: ""; border: solid var(--navy); border-width: 2px 2px 0 0; }
+.track.head.red::after { border-color: var(--red-deep); }
+.track.right.head::after { top: calc(1px - .3rem); right: 2px; transform: rotate(45deg); }
+.track.left.head::after { top: calc(1px - .3rem); left: 2px; transform: rotate(225deg); }
+.track.down.head::after { bottom: 2px; left: calc(1px - .3rem); transform: rotate(135deg); }
+.track.up.head::after { top: 2px; left: calc(1px - .3rem); transform: rotate(-45deg); }
+.lane { position: absolute; }
+.right > .lane, .left > .lane { inset: -16px 0; clip-path: inset(0); }
+.down > .lane, .up > .lane { inset: 0 -16px; clip-path: inset(0); }
+.run { position: absolute; inset: 0; visibility: hidden; }
+.run::before { position: absolute; content: ""; background: var(--tone, var(--red)); }
+.right .run::before, .left .run::before { inset: 15.5px 0 13.5px; }
+.down .run::before, .up .run::before { inset: 0 13.5px 0 15.5px; }
+.right .run { --from: translateX(-100%); }
+.left .run { --from: translateX(100%); }
+.down .run { --from: translateY(-100%); }
+.up .run { --from: translateY(100%); }
+[data-s="go"] > .lane > .run { visibility: visible; animation: travel var(--dur, var(--t-travel)) var(--ease, var(--e-travel)) both; animation-delay: var(--wait, 0ms); }
+[data-s="done"] > .lane > .run { visibility: visible; }
+[data-s="done"] > .lane > .run .note { visibility: hidden; }
+/* The note is gone the moment it arrives; what it caused shows on the station instead. */
+[data-s="go"] > .lane .note { animation: arrived 1ms linear calc(var(--wait, 0ms) + var(--dur, var(--t-travel))) forwards; }
+@keyframes arrived { to { visibility: hidden; } }
+@keyframes travel { from { transform: var(--from); } to { transform: none; } }
+
+/* The note: red = finding, yellow = agreed task, mint = checked. */
+.note { position: absolute; display: grid; width: 24px; height: 24px; place-items: center; color: var(--ink); background: var(--note, var(--paper)); border: 2px solid var(--navy); border-radius: 5px; }
+.note svg { display: block; width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.right .note { top: 4px; right: 0; } .left .note { top: 4px; left: 0; }
+.down .note { bottom: 0; left: 4px; } .up .note { top: 0; left: 4px; }
+.finding, .question { --note: #fff; color: var(--red-deep); }
+.task { --note: var(--beam); }
+.checked { --note: var(--mint-deep); color: #fff; }
+
+.links { position: relative; }
+/* The direction of a line changes with the layout, so both sets are rendered and one is display: none. */
+.wide { display: contents; } .narrow { display: none; }
+.links-find { grid-area: 2 / 2; }
+.link-out { position: absolute; top: calc(50% - 1px); left: calc(100% + 1.25rem); width: var(--gap); height: 2px; } /* sits in the reviewer's row, so it stays level when text wraps */
+.links-task { grid-area: 2 / 4; }
+.links-task .track { top: 50%; }
+.links-ask { grid-area: 3 / 3; height: 3rem; }
+.links-ask .track { left: 1.25rem; }
+.loop-owner { grid-area: 3 / 3 / 3 / 6; display: flex; align-items: flex-start; gap: .9rem; margin-top: 3rem; }
+.loop-owner b { position: relative; display: grid; flex: none; width: 2.6rem; height: 2.6rem; place-items: center; color: white; background: var(--navy); border-radius: 50%; font-size: .9rem; }
+.loop-owner b::after { position: absolute; inset: -5px; content: ""; border: 3px solid var(--red); border-radius: 50%; opacity: 0; transform: scale(.8); transition: transform 260ms var(--e-out), opacity 140ms linear; }
+.loop-owner[data-s="go"] b::after { opacity: 1; transform: none; }
+.loop-owner strong { display: block; font-weight: 900; }
+.loop-owner p { line-height: 1.45; }
+
+.links-return { grid-area: 1 / 1 / 1 / 6; margin: 1rem 14% 0 20%; }
+.links-return .track.left { top: 0; }
+.links-return .track.up { right: 0; } .links-return .track.down { left: 0; }
+.loop-return { position: absolute; top: -13px; left: 50%; color: var(--red-deep); font-weight: 600; line-height: 1.4; white-space: nowrap; transform: translate(-50%, -50%); }
+
+/* Notes pinned to the lead agent: complete at rest, cleared only while a round is on its way there. */
+.pins { display: flex; gap: .6rem; margin-top: auto; padding-top: 1rem; }
+.pins .note { position: relative; width: 32px; height: 32px; transition: transform 300ms var(--e-out) calc(var(--i) * var(--stagger)); }
+.pins[data-s="wait"] .note { transform: scale(0); transition: none; }
+.pins .open { --note: #fff; color: var(--red-deep); transform: scale(0); } /* visible only until it leaves for the owner */
+.pins .open[data-s="go"] { transform: none; }
+.pins .open[data-s="done"] { transition-delay: 0ms; }
+.pins .answer { margin-left: calc(-32px - .6rem); transition-delay: 760ms; } /* takes the place of the question that left */
+.pins .answer[data-s="wait"] { transform: scale(0); transition: none; }
+.loop-owner .note { top: -.6rem; right: -.8rem; width: 22px; height: 22px; } /* the open question stays with the owner */
+
+/* Developer station: the check that the work was opened in a browser. */
+.proof { display: flex; margin-top: auto; padding-top: 1rem; }
+.proof .note { position: relative; width: 32px; height: 32px; border-color: var(--paper); transition: transform 300ms var(--e-out) 480ms; }
+.proof[data-s="wait"] .note { transform: scale(0); transition: none; }
+
+[data-loop="held"] :is(.run, .note), [data-loop="away"] :is(.run, .note) { animation-play-state: paused !important; }
+
+/* ============ WORK: timeline ============ */
+.timeline { display: grid; grid-template-columns: var(--columns); gap: 0 3rem; }
+.tl-chart { position: sticky; top: calc(var(--header-space) + 1.25rem); align-self: start; display: grid; grid-template-columns: 3.4rem 1fr; grid-template-rows: clamp(22rem, calc(100svh - 19rem), 33rem) auto; margin-right: 2.5rem; }
+.tl-axis { position: relative; grid-column: 1 / -1; grid-row: 1; }
+.tl-tick { position: absolute; right: 0; bottom: var(--at); left: 0; border-top: 1px solid var(--line); }
+.tl-tick span { position: absolute; bottom: 100%; left: 0; font: 600 .875rem/1.5 var(--mono); }
+.tl-tick.is-crowded span { display: none; }
+.tl-now { position: absolute; z-index: 2; top: 0; right: 0; left: 0; border-top: 3px solid var(--red-deep); }
+.tl-now span { white-space: nowrap; position: absolute; top: 0; left: 0; padding: .05rem .5rem; color: #fff; background: var(--red-deep); border-radius: 0 0 .4rem .4rem; font-weight: 600; font-size: .875rem; }
+.tl-lanes { position: relative; display: grid; grid-column: 2; grid-row: 1; grid-template-columns: repeat(var(--lanes), minmax(0, 1fr)); gap: .7rem; }
+.tl-lane { position: relative; }
+.tl-item { position: absolute; right: 0; bottom: var(--from); left: 0; height: calc(var(--to) - var(--from)); }
+.tl-label { display: none; font-weight: 600; font-size: .8125rem; }
+.tl-bar { position: absolute; inset: 0; padding: .55rem .6rem; overflow: hidden; background: var(--paper); border: 1.5px solid var(--navy); border-radius: .5rem; font-weight: 600; font-size: .9rem; line-height: 1.25; clip-path: inset(0); transition: clip-path var(--t-draw) var(--e-out) var(--wait, 0ms); }
+.is-ongoing .tl-bar { border-top: 0; border-radius: 0 0 .5rem .5rem; padding-top: 1rem; }
+.is-short .tl-bar { display: flex; align-items: center; padding-block: 0; font-size: .85rem; line-height: 1; }
+.is-short .tl-bar i { display: flex; align-items: center; }
+.is-rough .tl-bar { border-bottom-style: dashed; } /* the start month is not known */
+.is-rough-end .tl-bar { border-top-style: dashed; }
+.tl-bar i { position: absolute; inset: 0; padding: inherit; background: var(--beam); font-style: normal; clip-path: inset(100% 0 0 0); transition: clip-path var(--t-mark) var(--e-out); }
+.tl-bar[data-active="true"] i { clip-path: inset(0); }
+[data-reveal="armed"] .tl-bar { clip-path: inset(100% 0 0 0); }
+.tl-chart-origin { position: relative; grid-column: 1 / -1; grid-row: 2; display: grid; grid-template-columns: 3.4rem 1fr; margin-top: 2.1rem; }
+.tl-chart-origin::before { position: absolute; top: -2.1rem; left: 1.4rem; height: 1.9rem; content: ""; border-left: 2px dashed var(--navy); }
+.tl-chart-origin .tl-bar { position: relative; grid-column: 2; }
+.tl-chart-origin > span { align-self: center; font: 600 .875rem/1.3 var(--mono); }
+
+.tl-main ol { margin: 0; padding: 0; list-style: none; }
+.tl-dated { position: relative; view-timeline: --tl block; view-timeline-inset: 40% 59%; }
+.tl-spine { position: absolute; top: .4rem; bottom: 2.2rem; left: -2.5rem; width: 4px; background: var(--navy-soft); border-radius: 2px; }
+.tl-spine::after { position: absolute; inset: 0; content: ""; background: var(--red); border-radius: 2px; transform: scaleY(var(--progress, 1)); transform-origin: top; transition: transform 600ms var(--e-out); }
+.tl-entry { position: relative; padding-bottom: 3.25rem; scroll-margin-top: max(0px, 30svh - var(--header-space)); } /* a link stops above the 40% line, so its entry is the active one */
+li.tl-entry:last-child { padding-bottom: 2.5rem; }
+.tl-node { position: absolute; top: .3rem; left: calc(-2.5rem + 2px); width: 1.35rem; height: 1.35rem; background: var(--paper); border: 3px solid var(--navy); border-radius: 50%; transform: translateX(-50%); }
+.tl-node::after { position: absolute; inset: 2px; content: ""; background: var(--red); border-radius: 50%; transform: scale(1); transition: transform 300ms var(--e-out); }
+.tl-entry[data-passed="false"] .tl-node::after { transform: scale(0); }
+.tl-date { display: inline-block; padding: .2rem .55rem; margin-left: -.55rem; color: var(--red-deep); font: 600 .95rem/1.5 var(--mono); --mark-bg: var(--red-deep); --mark-ink: #fff; }
+.tl-date.mark::after { border-radius: .35rem; }
+.tl-entry h3 { margin-top: .35rem; font-size: clamp(1.4rem, 2.3vw, 1.9rem); line-height: 1.2; letter-spacing: -.03em; }
+.tl-entry .work-role { margin-top: .3rem; }
+.tl-entry .work-lead { margin-top: .9rem; }
+.tl-entry .work-text { margin-top: .7rem; }
+.tl-entry.is-compact h3 { font-size: 1.4rem; }
+.tl-origin { position: relative; grid-column: 2; }
+.tl-origin::before { position: absolute; top: -2.2rem; left: -2.5rem; height: 2.4rem; content: ""; border-left: 4px dotted var(--navy); }
+.tl-main { grid-column: 2; min-width: 0; }
+
+@supports (animation-timeline: view()) {
+  .tl-spine::after { animation: spine linear both; animation-timeline: --tl; animation-range: cover; transition: none; }
+}
+@keyframes spine { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+
+.undated { margin-top: 3.5rem; padding-top: 1.5rem; border-top: 1.5px solid var(--navy); }
+.undated > h3 { font-size: 1.4rem; letter-spacing: -.02em; }
+.undated-list { display: grid; grid-template-columns: var(--columns); gap: 1.5rem 3rem; margin-top: 1rem; }
+.undated h4 { margin-bottom: .35rem; font-size: 1.1rem; }
+
+/* Small laptops: narrow lanes, so smaller labels. */
+@media (min-width: 901px) and (max-width: 1200px) {
+  .tl-lanes { gap: .3rem; }
+  .tl-lanes .tl-bar { padding-inline: .3rem; font-size: .8rem; }
+}
+
+/* ============ <= 900: vertical loop, horizontal chart ============ */
+@media (max-width: 900px) {
+  .pins, .proof { margin-top: .9rem; padding: 0; }
+  .wide, .link-out { display: none; } .narrow { display: contents; }
+  .loop-flow { grid-template-columns: minmax(0, 1fr) 1.6rem; grid-template-rows: auto; margin-top: .6rem; }
+  .loop-flow > .station { grid-column: 1; grid-row: auto; padding: 1rem 1.1rem; }
+  .loop-reviewers li { min-height: 0; }
+  .loop-flow > .loop-reviewers { grid-row: 1; padding-bottom: .6rem; } .loop-flow > .links-find { grid-area: 2 / 1; height: 2.75rem; }
+  .loop-flow > .loop-lead { grid-row: 3; } .loop-flow > .loop-build { grid-row: 5; }
+  .links-find .track:nth-child(n) { bottom: 0; } .links-find .track:nth-child(1) { left: 22%; } .links-find .track:nth-child(2) { left: 50%; } .links-find .track:nth-child(3) { left: 78%; }
+  .loop-flow > .links-ask { grid-area: 4 / 1; height: 2rem; }
+  .links-ask .track { left: 1.3rem; }
+  .loop-flow > .loop-owner { grid-area: 4 / 1; margin: 2rem 3rem 1rem 0; }
+  .loop-flow > .links-task { grid-area: 4 / 1; }
+  .links-task .track { top: 0; left: auto; right: 1.4rem; }
+  .loop-flow > .links-return { grid-area: 1 / 2 / 6 / 3; margin: 2.2rem 0; }
+  .links-return .track.right { top: auto; bottom: 0; } .links-return .track.up { right: 0; } .links-return .track.left { top: 0; }
+  .loop-flow > .loop-return { position: static; grid-area: 6 / 1 / 6 / 3; margin-top: .6rem; text-align: right; transform: none; }
+
+  .timeline { display: block; }
+  .tl-chart { position: static; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; margin: 0 0 2.75rem; }
+  .tl-axis { height: calc(var(--lanes) * 2.7rem + 1.8rem); }
+  .tl-tick { top: 0; right: auto; bottom: 0; left: var(--at); border-top: 0; border-left: 1px solid var(--line); }
+  .tl-tick span { top: auto; bottom: 0; left: .3rem; }
+  .tl-now { bottom: 0; left: auto; border-top: 0; border-right: 3px solid var(--red-deep); }
+  .tl-now span { top: auto; right: 0; bottom: 0; left: auto; border-radius: .4rem 0 0 .4rem; }
+  .tl-lanes { grid-column: 1; height: calc(var(--lanes) * 2.7rem - .4rem); grid-template-columns: none; grid-template-rows: repeat(var(--lanes), 1fr); gap: .4rem; }
+  .tl-item { top: 0; right: auto; bottom: 0; left: var(--from); width: calc(var(--to) - var(--from)); height: auto; }
+  .tl-item .tl-bar { display: flex; align-items: center; padding: 0 .55rem; border: 1.5px solid var(--navy); border-radius: .45rem; white-space: nowrap; }
+  .tl-item.is-rough .tl-bar { border-left-style: dashed; }
+  .tl-item.is-rough-end .tl-bar { border-right-style: dashed; }
+  .tl-item.is-ongoing .tl-bar { border-right: 0; border-radius: .45rem 0 0 .45rem; }
+  .is-labelled .tl-bar, .is-labelled .tl-bar i { font-size: 0; }
+  .tl-label { position: absolute; top: 0; right: calc(100% + .4rem); bottom: 0; display: flex; align-items: center; white-space: nowrap; background: var(--paper); height: 1.4rem; margin-block: auto; }
+  .tl-bar i { display: flex; align-items: center; clip-path: inset(0 100% 0 0); }
+  [data-reveal="armed"] .tl-bar { clip-path: inset(0 100% 0 0); }
+  .tl-chart-origin { display: none; }
+  .tl-main { padding-left: 2.1rem; }
+  .tl-spine, .tl-origin::before { left: -1.6rem; }
+  .tl-node { left: calc(-1.6rem + 2px); width: 1.2rem; height: 1.2rem; }
+}
+@media (max-width: 780px) {
+  .undated-list { grid-template-columns: minmax(0, 1fr); }
+  .tl-entry { padding-bottom: 2.4rem; }
+}
+@media (max-width: 600px) {
+  .tl-tick.is-minor span { display: none; }
+}
+@media (max-width: 480px) {
+  .tl-item .tl-bar { padding: 0 .35rem; font-size: .8125rem; }
+  .tl-item.is-labelled .tl-bar { font-size: 0; }
+}
+
+/* ============ Other sections: each draws once ============ */
+.site-header nav a::after { position: absolute; right: .5rem; bottom: .45rem; left: .5rem; height: 3px; content: ""; background: var(--red); transform: scaleX(0); transform-origin: left; transition: transform 240ms var(--e-out); }
+.site-header nav a[aria-current="true"]::after { transform: none; }
+.people-list article::before { transform-origin: left; transition: transform var(--t-mark) var(--e-out) calc(var(--i) * var(--stagger)); }
+.contact-email::after { transform-origin: left; transition: transform var(--t-draw) var(--e-out); }
+.people-list[data-reveal="armed"] article::before, .contact-mail[data-reveal="armed"] .contact-email::after { transform: scaleX(0); }
+@media (max-width: 780px) {
+  .site-header nav a::after { right: auto; left: 1rem; width: 1.75rem; }
+}
+
+/* Also covers the setting being switched on while the page is open. */
+@media (prefers-reduced-motion: reduce) {
+  .tl-spine::after { animation: none; transform: none; }
+  .run, .note { animation: none !important; }
+  [data-reveal="armed"] .mark::after, [data-reveal="armed"] .tl-bar { clip-path: inset(-3px); }
+  .people-list[data-reveal="armed"] article::before, .contact-mail[data-reveal="armed"] .contact-email::after, .tl-entry[data-passed] .tl-node::after { transform: none; }
+}
+
+/* On paper: everything in its final state, with the section colours the light text needs. */
+@media print {
+  body { print-color-adjust: exact; }
+  .site-header, .drawer-shell, .loop-toggle, .copy-email, .run, .skip-link, .tl-bar i, .tl-date.mark::after { display: none; }
+  .hero, .tl-chart { position: static; }
+  .tl-spine::after { animation: none; }
+  .mark::after, .tl-bar { clip-path: inset(-3px) !important; }
+  .people-list article::before, .contact-email::after, .tl-spine::after, .tl-entry .tl-node::after, .pins .note:not(.open), .proof .note, .loop-owner .note { transform: none !important; }
+  .station, .tl-entry, .undated article { break-inside: avoid; }
+}
