@@ -147,7 +147,8 @@ export default function Portfolio({ buildMonth }: { buildMonth: string }) {
             : rect.top < header() + rect.height * .2 + margin;
         }
         const jumped = performance.now() < jumpedUntil;
-        if (!lost && jumpedUntil === Infinity) jumpedUntil = 0;
+        // The browser scrolls to the section before the scene has loaded, so without a character there is no answer yet.
+        if (rect && !lost && jumpedUntil === Infinity) jumpedUntil = 0;
         const next = nextPhase(current, { lost, atTop: window.scrollY < 4, reducedMotion, jumped, drawerOpen });
         // It first puts the new laptop down; the end of that asks again.
         if (current === "seated" && next === "leaving" && stageControls.current?.fetching()) { stageControls.current.hurry(); return current; }
