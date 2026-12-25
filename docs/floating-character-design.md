@@ -61,7 +61,8 @@ The owner picked 1.
 - `Float` (loop, about 4 s): upright, legs relaxed and slightly bent, a slow bob and a little sway. Arms loose at the sides.
 - `SitDown`: `StandUp` played backwards is acceptable if it looks right; otherwise its own clip.
 - This needs translation of `Hips`, which the builder does not do today. Its "rotations only" rule stays true for every other bone.
-- `Wave` must also play from the floating pose. If the seated wave looks wrong standing, add `FloatWave`.
+- `Wave` must also play from the floating pose, for the greeting after standing up. If the seated wave looks wrong standing, add `FloatWave`.
+- The wink is not a clip: `components/character-eyes.tsx` already drives each eye's `Blink` morph, so a wink closes one side only. The contract line "give all four the same value" becomes "the same value per eye".
 - `verify-character.mjs` checks the new bones, weights and every frame of the new clips, as it does for `Wave`.
 
 ### On the page
@@ -71,6 +72,7 @@ The owner picked 1.
 - **Hand-over and stand-up.** At the trigger, the character hides in the hero scene and appears, seated and in the same pose, in the floating stage. The stage starts exactly over the character's place on screen, without the chair or the laptop. While the stage moves to the corner and shrinks (about 1.4 s, the length of `StandUp`), the character plays `StandUp` inside it, then goes into `Float`. Going back up is the reverse: the stage flies back over the hero, plays `SitDown`, and hands the character back to the hero scene.
 - **Arriving without passing the hero.** A visit that opens at a section address, or a jump from a header link, shows the character already floating, with no stand-up. (Owner's choice.)
 - **Floating stage.** A small fixed-position canvas, bottom-right, about 160 × 200 px on desktop and 110 × 140 px on phones, above the bottom edge so it does not cover the last lines of text. It draws only the character, with the same lights and the same model file (already cached). It renders only while it is shown and visible, and the hero scene is paused while the floating stage is in use, so two 3D scenes never draw at once outside the short hand-over.
+- **Greeting after standing up.** As soon as `StandUp` ends in the corner, the character greets the visitor: it winks one eye (only one eye's lids and lashes close, the other stays open) and waves, then settles into `Float`. This plays once per trip down the page, not again on every small scroll. With reduced motion there is no greeting. (Owner's request.)
 - **Reacting to scroll.** The floating character turns its head and body a little towards the content. When a new section becomes the main one on screen (AI, Work, Skills, People, Contact), its speech bubble types one short line for that section, in English and Vietnamese. The bubble sits beside the character, towards the content.
 - **Clicking it** waves, then scrolls back to the top, where it sits down again.
 - **Controls.** The floating stage has its own small pause button beside it, because the hero's buttons are out of view whenever it floats (moving content longer than 5 s must be pausable, WCAG 2.2.2). Pause is one shared state: pausing either stage pauses both. The pause button and the character take up one corner area that must not cover content. The character itself is the "say hello" control; it has an accessible name and is reachable by keyboard. Its bubble lines are announced politely, not on every scroll. (Owner's choice.)
