@@ -26,14 +26,16 @@ To use manual edits of `developer-v2.blend` instead, export it from Blender as `
 ## Runtime contract
 
 - Axes: +X right, +Y up, +Z towards the laptop. The origin is near the neck; there is no ground at zero.
-- `Torso` > `TorsoPose` > `Head` > `HeadPose`. Animate `Torso` (breathing) and `Head` (sway up to 3°). `TorsoPose` and `HeadPose` hold fixed offsets, including the head's turn and tilt.
+- `Hips` > `Torso` > `TorsoPose` > `Head` > `HeadPose`. Animate `Torso` (breathing) and `Head` (sway up to 3°). `TorsoPose` and `HeadPose` hold fixed offsets, including the head's turn and tilt.
+- `Hips` carries the whole body (torso, `DeveloperRig`, trousers, shoes). The chair and the laptop stay outside it. `StandUp`, `Float` and `FloatWave` move and turn `Hips`; it is the only node any clip translates.
 - `EyeL`, `EyeR`: the whites. They stay still; their local x/y lie on the face.
   - `PupilL`, `PupilR`: iris, pupil and catchlight in one unlit mesh. Slide it from its authored position for gaze; `userData.gaze` = `[maxX, maxY, z drop per x]`.
-  - `LidL`, `LidR`, `LashL`, `LashR`: morph target `Blink`, 0 open to 1 shut. Give all four the same value.
+  - `LidL`, `LidR`, `LashL`, `LashR`: morph target `Blink`, 0 open to 1 shut. Give the lid and lash of one eye the same value; a wink closes one eye only.
 - Eye size is chosen with `EYE_STYLE` (`A` small, `B` medium, `C` default, `oval` solid black); set `CHARACTER_OUT` to another folder when trying one.
 - Materials are named by part (`Skin`, `Hair`, `Shirt`, ...). Vertex colours contain the baked shading, so keep the materials. There are no textures.
-- `DeveloperRig`: `Shoulder`, `Elbow`, `Twist`, `Wrist`, `Finger0-4` and `Tip0-4` for each side. `L` is the waving hand, on the left of the picture.
+- `DeveloperRig`: `Shoulder`, `Elbow`, `Twist`, `Wrist`, `Finger0-4` and `Tip0-4` for each side, and the legs: `Pelvis` > `Thigh` > `Shin` > `Foot` for each side. `L` is the waving hand, on the left of the picture. The legs are modelled seated, which is their rest pose.
 - The hands are modelled open. The clips curl them onto the keys, and the file's resting pose is the first `Idle` frame.
-- `Idle`: 4.8 second typing loop. `Wave`: 3.2 seconds, played once to the end, because it includes the return.
+- `Idle`: 4.8 second typing loop. `Wave`: 3.2 seconds, played once to the end, because it includes the return. Both drive the arms only.
+- `StandUp`: 1.4 seconds, played once; it ends on the first `Float` frame, and played backwards it sits back down. `Float`: 4 second loop, standing, bobbing. `FloatWave`: 3.2 seconds, the wave from the standing pose, starting and ending on the first `Float` frame. These drive every bone and `Hips`, with the feet planted while getting up.
 - `LaptopScreenAnchor`: upper centre of the laptop lid, where the light beam starts.
 - The hero turns the model by about 20° to each side. The back is closed but is not detailed for close viewing.

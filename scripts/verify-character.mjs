@@ -1,7 +1,8 @@
 // Checks the runtime character. Usage: node scripts/verify-character.mjs [file.glb]
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { AnimationMixer, LoopOnce, Vector3 } from 'three';
+import { AnimationMixer, LoopOnce, MathUtils, Vector3 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 
@@ -12,14 +13,16 @@ const bytes = readFileSync(file);
 const json = JSON.parse(bytes.subarray(20, 20 + bytes.readUInt32LE(12)));
 const triangles = json.meshes.flatMap((mesh) => mesh.primitives).reduce((sum, item) => sum + json.accessors[item.indices].count / 3, 0);
 check(bytes.readUInt32LE(0) === 0x46546c67, 'Not a GLB file');
-check(String(json.animations.map((item) => item.name).sort()) === 'Idle,Wave', 'Expected exactly the Idle and Wave clips');
+check(String(json.animations.map((item) => item.name).sort()) === 'Float,FloatWave,Idle,StandUp,Wave', 'Expected exactly the Idle, Wave, StandUp, Float and FloatWave clips');
 check(!json.cameras?.length && !json.extensions?.KHR_lights_punctual, 'Studio cameras or lights were exported');
 check(!json.images?.some((image) => image.uri), 'External textures must be bundled');
 check(bytes.length < 1_200_000, `Asset is ${bytes.length} bytes, budget is 1200000`);
 check(triangles < 120_000, `Asset has ${triangles} triangles, budget is 120000`);
 const draws = json.nodes.reduce((sum, item) => sum + (item.mesh === undefined ? 0 : json.meshes[item.mesh].primitives.length), 0);
 check(draws <= 40, `Asset has ${draws} draw calls, budget is 40`);
-check(json.animations.every((clip) => clip.channels.every((channel) => channel.target.path === 'rotation')), 'Clips must only rotate bones');
+// Bones only rotate, so their pivots never move; only the Hips node may also travel.
+const hipsIndex = json.nodes.findIndex((item) => item.name === 'Hips');
+check(json.animations.every((clip) => clip.channels.every((channel) => channel.target.path === 'rotation' || (channel.target.path === 'translation' && channel.target.node === hipsIndex))), 'Clips may only rotate bones and move Hips');
 
 const { scene, animations } = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
   .parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), '');
@@ -153,6 +156,81 @@ const neck = [-3, 0, 3].map((degrees) => neckGap(degrees * Math.PI / 180));
 check(Math.max(...neck) - neck[1] < .03, `Head sway opens the collar by ${(Math.max(...neck) - neck[1]).toFixed(3)}`);
 check(Math.min(...points('Skin', 3).map((point) => point.y)) < -.25, 'The neck must continue below the collar');
 
-console.log(JSON.stringify({ file, bytes: bytes.length, triangles, draws, neck, frames, waveDuration: clip('Wave').duration, restGap, worst, worstAt: at, swings, highest }, (key, value) => typeof value === 'number' ? +value.toFixed(4) : value, 2));
+/* ---------- Getting up and floating ---------- */
+
+// The seated clips were approved as they are; the body clips must not change them.
+const bytesOf = (array) => new Uint8Array(array.buffer, array.byteOffset, array.byteLength);
+const fingerprint = (name) => {
+  const hash = createHash('sha256');
+  for (const track of clip(name).tracks) hash.update(track.name).update(bytesOf(track.times)).update(bytesOf(track.values));
+  return hash.digest('hex').slice(0, 16);
+};
+const SEATED = { Idle: 'ea9dbde6660be152', Wave: '51e304c147975b84' };
+for (const [name, expected] of Object.entries(SEATED)) check(fingerprint(name) === expected, `${name} changed: ${fingerprint(name)}`);
+
+const bodyReport = {};
+if (['StandUp', 'Float', 'FloatWave'].every(clip)) {
+const BODY = ['Hips', 'Pelvis', 'Head', 'ShoulderL', 'ShoulderR', 'ElbowL', 'ElbowR', 'WristL', 'WristR', 'ThighL', 'ThighR', 'ShinL', 'ShinR', 'FootL', 'FootR'];
+const solo = new AnimationMixer(scene);
+const sample = (name, time) => {
+  solo.stopAllAction();
+  const action = solo.clipAction(clip(name));
+  action.reset().play();
+  action.time = time;
+  solo.update(0);
+  scene.updateMatrixWorld(true);
+  return Object.fromEntries(BODY.map((item) => [item, get(item).getWorldPosition(new Vector3())]));
+};
+const apart = (a, b) => Math.max(...BODY.map((item) => a[item].distanceTo(b[item])));
+const kneeAngle = (side, pose) => {
+  const up = new Vector3().subVectors(pose[`Thigh${side}`], pose[`Shin${side}`]).normalize();
+  const down = new Vector3().subVectors(pose[`Foot${side}`], pose[`Shin${side}`]).normalize();
+  return MathUtils.radToDeg(up.angleTo(down));
+};
+const seated = sample('Idle', 0);
+const restShoes = points('Shoes', 7);
+const body = { handStep: 0, shoeSlide: 0, lowestShoe: Infinity, kneeMin: Infinity, kneeMax: 0 };
+let previousPose;
+const standUp = clip('StandUp').duration;
+for (let time = 0; time <= standUp + 1e-6; time += 1 / 60) {
+  const pose = sample('StandUp', Math.min(time, standUp));
+  for (const side of ['L', 'R']) {
+    if (previousPose) body.handStep = Math.max(body.handStep, pose[`Wrist${side}`].distanceTo(previousPose[`Wrist${side}`]));
+    const angle = kneeAngle(side, pose);
+    body.kneeMin = Math.min(body.kneeMin, angle);
+    body.kneeMax = Math.max(body.kneeMax, angle);
+  }
+  const shoes = points('Shoes', 7);
+  shoes.forEach((point, index) => {
+    body.shoeSlide = Math.max(body.shoeSlide, point.distanceTo(restShoes[index]));
+    body.lowestShoe = Math.min(body.lowestShoe, point.y);
+  });
+  previousPose = pose;
+}
+const standing = sample('StandUp', standUp);
+const floatStart = sample('Float', 0);
+check(body.handStep < .15, `StandUp moves a hand ${body.handStep.toFixed(3)} in one frame`);
+check(body.shoeSlide < .03, `Shoes slide ${body.shoeSlide.toFixed(3)} while getting up`);
+check(body.lowestShoe > -2.9349 - .01, `Shoes sink to ${body.lowestShoe.toFixed(3)}`);
+check(body.kneeMin > 60 && body.kneeMax < 178, `Knees bend between ${body.kneeMin.toFixed(1)} and ${body.kneeMax.toFixed(1)} degrees`);
+check(standing.Head.y > seated.Head.y + .85, `Standing raises the head only ${(standing.Head.y - seated.Head.y).toFixed(3)}`);
+for (const side of ['L', 'R']) check(standing.Pelvis.y > standing[`Shin${side}`].y && standing[`Shin${side}`].y > standing[`Foot${side}`].y, `Standing ${side} leg is not upright`);
+check(standing[`WristL`].y < standing.ShoulderL.y - .6 && standing[`WristR`].y < standing.ShoulderR.y - .6, 'Standing arms must hang down');
+check(apart(standing, floatStart) < .002, `StandUp ends ${apart(standing, floatStart).toFixed(4)} away from Float`);
+const float = clip('Float').duration;
+check(apart(floatStart, sample('Float', float)) < .002, 'Float does not loop seamlessly');
+let floatStep = 0, previousFloat = floatStart;
+for (let time = 1 / 60; time <= float; time += 1 / 60) { const pose = sample('Float', time); floatStep = Math.max(floatStep, apart(pose, previousFloat)); previousFloat = pose; }
+check(floatStep < .02, `Float jumps ${floatStep.toFixed(3)} in one frame`);
+const floatWave = clip('FloatWave').duration;
+check(apart(sample('FloatWave', 0), floatStart) < .002 && apart(sample('FloatWave', floatWave), floatStart) < .002, 'FloatWave must start and end on the Float pose');
+let raised = -Infinity;
+for (let time = 0; time <= floatWave; time += 1 / 30) raised = Math.max(raised, sample('FloatWave', time).WristL.y);
+check(raised > floatStart.Head.y, 'FloatWave must lift the hand above the head pivot');
+solo.stopAllAction();
+Object.assign(bodyReport, { body, floatStep, raised, rise: standing.Head.y - seated.Head.y });
+}
+
+console.log(JSON.stringify({ file, bytes: bytes.length, triangles, draws, neck, frames, waveDuration: clip('Wave').duration, restGap, worst, worstAt: at, swings, highest, ...bodyReport }, (key, value) => typeof value === 'number' ? +value.toFixed(4) : value, 2));
 if (failures.length) { console.error(`FAILED\n- ${failures.join('\n- ')}`); process.exit(1); }
 console.log('PASSED');
