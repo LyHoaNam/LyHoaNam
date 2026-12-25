@@ -11,7 +11,7 @@ Runtime asset: `../../public/models/developer.glb`. It is modelled on the design
 
 ## Rebuild
 
-`build_character_v2.py` runs in Blender 5.3 or in any Python with the `bpy` package, and overwrites `developer-v2.blend`. From the repository root:
+`build_character_v2.py` runs in Blender 5.3 or in any Python with the `bpy` package (on macOS: `brew install --cask blender`), and overwrites `developer-v2.blend`. From the repository root:
 
 ```sh
 blender --background --python art/character/build_character_v2.py
