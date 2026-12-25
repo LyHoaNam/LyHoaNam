@@ -56,7 +56,7 @@ export function SiteHeader({ inert }: { inert: boolean }) {
 
   return (
     <header className="site-header" ref={headerRef} inert={inert}>
-      <a className="brand-mark" href="#home" onClick={closeMenu}><span>NH</span><span className="sr-only">{t("Ly Hoa Nam, home")}</span></a>
+      <a className="brand-mark" href="#home" onClick={closeMenu}><img src="/icons/brand.webp" alt={t("Ly Hoa Nam, home")} width={144} height={144} /></a>
       <nav id="site-nav" className={menuOpen ? "is-open" : undefined} aria-label={t("Primary navigation")}>
         {links.map(([id, label]) => <a key={id} href={`#${id}`} aria-current={current === id ? "true" : undefined} onClick={closeMenu}>{t(label)}</a>)}
       </nav>

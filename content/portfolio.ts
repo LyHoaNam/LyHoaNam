@@ -9,6 +9,8 @@ export type Profile = {
   phone: string;
   phoneDisplay: string;
   linkedin: string;
+  github: string;
+  behance: string;
   cvUrl: string;
 };
 
@@ -47,6 +49,8 @@ export const profile: Profile = {
   phone: "+84338463252",
   phoneDisplay: "+84 338 463 252",
   linkedin: "https://www.linkedin.com/in/nam-ly-587130208/",
+  github: "https://github.com/LyHoaNam",
+  behance: "https://www.behance.net/lyhoanam0321",
   cvUrl: "/cv.pdf",
 };
 

@@ -7,4 +7,5 @@ export const metadataBase = new URL(siteUrl ?? "http://localhost:3000");
 
 export const siteTitle = "Ly Hoa Nam — Senior Engineer · Full-stack & AI";
 export const siteDescription =
-  "Full-stack engineer in Ho Chi Minh City with 7+ years in IT. Works on the backend of a very large financial system and builds AI assistants and MCP tools.";
+  "Ly Hoa Nam is a full-stack and AI engineer in Ho Chi Minh City with 7+ years in IT: Go backends, React and Next.js apps, AI agent evals and MCP tools.";
+export const shareImageAlt = "Ly Hoa Nam as a 3D cartoon with glasses, working on a laptop, with the logos of Claude, TypeScript, Go, Next.js, n8n, Vue, SQL and React.";

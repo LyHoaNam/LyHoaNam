@@ -49,7 +49,8 @@ main:focus { outline: none; }
 
 /* Header */
 .site-header { position: fixed; z-index: 100; top: .75rem; left: 50%; display: grid; grid-template-columns: auto 1fr auto; align-items: center; width: min(100% - 2 * var(--gutter), 81rem); min-height: 3.75rem; padding: .3rem .4rem; background: var(--paper); border: 1.5px solid var(--navy); border-radius: 999px; box-shadow: 5px 5px 0 var(--navy); transform: translateX(-50%); }
-.brand-mark { display: grid; width: 2.9rem; height: 2.9rem; place-items: center; color: white; background: var(--navy); border-radius: 50%; font: 900 .95rem var(--sans); letter-spacing: -.04em; }
+.brand-mark { display: block; width: 2.9rem; height: 2.9rem; border-radius: 50%; }
+.brand-mark img { display: block; width: 100%; height: 100%; }
 .site-header nav { display: flex; justify-content: center; align-items: center; gap: clamp(.5rem, 2.2vw, 1.75rem); }
 .site-header nav a { position: relative; display: inline-flex; min-height: 2.75rem; padding: 0 .5rem; align-items: center; background: transparent; border: 0; cursor: pointer; font: 600 .95rem var(--sans); }
 .site-header nav a:hover { color: var(--red-deep); }

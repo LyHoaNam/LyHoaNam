@@ -2,9 +2,9 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { ImageResponse } from "next/og";
 import { profile } from "@/content/portfolio";
-import { siteTitle } from "@/content/site";
+import { shareImageAlt } from "@/content/site";
 
-export const alt = siteTitle;
+export const alt = shareImageAlt;
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
