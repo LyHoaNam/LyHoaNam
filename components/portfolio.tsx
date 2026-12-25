@@ -143,11 +143,15 @@ export default function Portfolio({ buildMonth }: { buildMonth: string }) {
           // Pinned hero: the next section rises over the character's knees. Unpinned: its head passes under the header.
           lost = getComputedStyle(hero).position === "sticky"
             ? cover.getBoundingClientRect().top < rect.top + rect.height * .72 + margin
-            : rect.top < header() - margin;
+            // Early enough for it to get up below the header: standing, it is a fifth taller.
+            : rect.top < header() + rect.height * .2 + margin;
         }
         const jumped = performance.now() < jumpedUntil;
         if (!lost && jumpedUntil === Infinity) jumpedUntil = 0;
-        return nextPhase(current, { lost, atTop: window.scrollY < 4, reducedMotion, jumped, drawerOpen });
+        const next = nextPhase(current, { lost, atTop: window.scrollY < 4, reducedMotion, jumped, drawerOpen });
+        // It first puts the new laptop down; the end of that asks again.
+        if (current === "seated" && next === "leaving" && stageControls.current?.fetching()) { stageControls.current.hurry(); return current; }
+        return next;
       });
     };
     const schedule = () => { if (!frame) frame = requestAnimationFrame(update); };
@@ -170,6 +174,8 @@ export default function Portfolio({ buildMonth }: { buildMonth: string }) {
     evaluate.current();
   }, []);
   const characterRect = useCallback(() => stageControls.current?.characterRect() ?? null, []);
+  const characterView = useCallback(() => stageControls.current?.characterView() ?? null, []);
+  const fetchLaptop = useCallback(() => stageControls.current?.fetchLaptop(() => evaluate.current()), []);
   const goHome = useCallback(() => window.scrollTo({ top: 0 }), []);
   useEffect(() => {
     const sections = sectionIds.flatMap((id) => document.getElementById(id) ?? []);
@@ -224,8 +230,8 @@ export default function Portfolio({ buildMonth }: { buildMonth: string }) {
         <ContactSection />
       </main>
 
-      <FloatingCharacter phase={phase} startRect={characterRect} paused={!pageVisible} still={reducedMotion || manualPaused} reducedMotion={reducedMotion}
-        hidden={drawer.open} manualPaused={manualPaused} line={sectionLine} lines={sectionLines} onSettled={settle} onPauseToggle={togglePause} onHome={goHome} />
+      <FloatingCharacter phase={phase} startRect={characterRect} heroView={characterView} paused={!pageVisible} still={reducedMotion || manualPaused} reducedMotion={reducedMotion}
+        hidden={drawer.open} manualPaused={manualPaused} line={sectionLine} lines={sectionLines} onSettled={settle} onEmptyHanded={fetchLaptop} onPauseToggle={togglePause} onHome={goHome} />
       <SkillsDrawer state={drawer} onClose={closeDrawer} />
     </>
   );

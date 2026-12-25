@@ -7,7 +7,7 @@ import * as THREE from "three";
 import { SVGLoader } from "three/examples/jsm/loaders/SVGLoader.js";
 import { DeveloperModel } from "./developer-model";
 import { CharacterLights } from "./character-lights";
-import { SEATED_BOX, projectBox } from "./character-frame";
+import { SEATED_BOX, projectBox, type CharacterView } from "./character-frame";
 import type { CharacterControls } from "./character-controls";
 import { technologies, type HighlightedTechnology } from "@/content/portfolio";
 
@@ -15,6 +15,8 @@ import { technologies, type HighlightedTechnology } from "@/content/portfolio";
 export type StageControls = CharacterControls & {
   /** Where the seated character is on screen, for the floating character to take over from. */
   characterRect: () => DOMRect | null;
+  /** The hero's camera as the character sees it, so the floating character can land on the same pixels. */
+  characterView: () => CharacterView | null;
   yaw: number;
   pitch: number;
   limit: number;
@@ -24,7 +26,7 @@ export type StageControls = CharacterControls & {
 
 type SceneProps = {
   compact: boolean;
-  /** The floating character has the body; the chair and the laptop stay. */
+  /** The floating character has the body; the chair stays. */
   characterHidden: boolean;
   /** Not visible: stop rendering. */
   paused: boolean;
@@ -148,8 +150,12 @@ function FloatingScreen({ layout, compact, still, onHover, onSelect }: { layout:
 
 function Beam() {
   const beam = useRef<THREE.Mesh>(null);
-  const scratch = useMemo(() => ({ start: new THREE.Vector3(), end: new THREE.Vector3(), direction: new THREE.Vector3(), up: new THREE.Vector3(0, 1, 0) }), []);
-  useFrame(({ scene }) => {
+  const scratch = useMemo(() => ({ strength: { value: 1 }, start: new THREE.Vector3(), end: new THREE.Vector3(), direction: new THREE.Vector3(), up: new THREE.Vector3(0, 1, 0) }), []);
+  useFrame(({ scene }, delta) => {
+    // The light comes out of the open laptop: it goes with the lid, and with the laptop.
+    const laptop = scene.getObjectByName("Laptop"), lid = scene.getObjectByName("LaptopLid");
+    const open = laptop?.visible && lid ? THREE.MathUtils.smoothstep(Math.abs(lid.quaternion.w), .75, 1) : 0;
+    scratch.strength.value = THREE.MathUtils.damp(scratch.strength.value, open, 9, Math.min(delta, .05));
     const start = scene.getObjectByName("LaptopScreenAnchor");
     const end = scene.getObjectByName("FloatingScreenAnchor");
     if (!beam.current?.parent || !start || !end) return;
@@ -164,9 +170,9 @@ function Beam() {
   // Fading by viewing angle leaves no hard outline where the cone turns away.
   return <mesh ref={beam} raycast={() => null} renderOrder={-1}>
     <cylinderGeometry args={[.95, .1, 1, 32, 1, true]} />
-    <shaderMaterial depthWrite={false} depthTest={false} side={THREE.DoubleSide} blending={THREE.CustomBlending} blendSrc={THREE.OneFactor} blendDst={THREE.OneMinusSrcAlphaFactor}
+    <shaderMaterial depthWrite={false} depthTest={false} side={THREE.DoubleSide} uniforms={{ strength: scratch.strength }} blending={THREE.CustomBlending} blendSrc={THREE.OneFactor} blendDst={THREE.OneMinusSrcAlphaFactor}
       vertexShader={`varying vec2 beamUv; varying vec3 beamNormal; varying vec3 beamView; void main() { beamUv = uv; vec4 view = modelViewMatrix * vec4(position, 1.0); beamNormal = normalMatrix * normal; beamView = -view.xyz; gl_Position = projectionMatrix * view; }`}
-      fragmentShader={`varying vec2 beamUv; varying vec3 beamNormal; varying vec3 beamView; void main() { float edge = pow(abs(dot(normalize(beamNormal), normalize(beamView))), 1.6); float fade = sin(beamUv.y * 3.14159265); float alpha = .3 * edge * fade; gl_FragColor = vec4(vec3(1.0, .80, .30) * alpha, alpha); }`} />
+      fragmentShader={`varying vec2 beamUv; varying vec3 beamNormal; varying vec3 beamView; uniform float strength; void main() { float edge = pow(abs(dot(normalize(beamNormal), normalize(beamView))), 1.6); float fade = sin(beamUv.y * 3.14159265); float alpha = .3 * strength * edge * fade; gl_FragColor = vec4(vec3(1.0, .80, .30) * alpha, alpha); }`} />
   </mesh>;
 }
 
@@ -365,7 +371,15 @@ function SceneContents({ compact, characterHidden, still, reducedMotion, control
       placement.updateWorldMatrix(true, false);
       return projectBox(SEATED_BOX, placement.matrixWorld, camera, gl.domElement.getBoundingClientRect());
     };
-    return () => { controls.characterRect = () => null; };
+    controls.characterView = () => {
+      const placement = scene.getObjectByName("DeveloperPlacement");
+      if (!placement) return null;
+      placement.updateWorldMatrix(true, false);
+      const position = new THREE.Vector3(), quaternion = new THREE.Quaternion();
+      placement.matrixWorld.clone().invert().multiply(camera.matrixWorld).decompose(position, quaternion, new THREE.Vector3());
+      return { position, quaternion, projection: camera.projectionMatrix.clone(), canvas: gl.domElement.getBoundingClientRect() };
+    };
+    return () => { controls.characterRect = () => null; controls.characterView = () => null; };
   }, [controls, scene, camera, gl]);
   useEffect(() => {
     if (!tapped) return;

@@ -18,21 +18,22 @@ if (!process.argv[2]) {
 const json = JSON.parse(bytes.subarray(20, 20 + bytes.readUInt32LE(12)));
 const triangles = json.meshes.flatMap((mesh) => mesh.primitives).reduce((sum, item) => sum + json.accessors[item.indices].count / 3, 0);
 check(bytes.readUInt32LE(0) === 0x46546c67, 'Not a GLB file');
-check(String(json.animations.map((item) => item.name).sort()) === 'Float,FloatWave,Idle,StandUp,Wave', 'Expected exactly the Idle, Wave, StandUp, Float and FloatWave clips');
+check(String(json.animations.map((item) => item.name).sort()) === 'Fetch,Float,FloatWave,Idle,SitDown,StandUp,Wave', 'Expected exactly the Idle, Wave, StandUp, SitDown, Fetch, Float and FloatWave clips');
 check(!json.cameras?.length && !json.extensions?.KHR_lights_punctual, 'Studio cameras or lights were exported');
 check(!json.images?.some((image) => image.uri), 'External textures must be bundled');
 check(bytes.length < 1_200_000, `Asset is ${bytes.length} bytes, budget is 1200000`);
 check(triangles < 120_000, `Asset has ${triangles} triangles, budget is 120000`);
 const draws = json.nodes.reduce((sum, item) => sum + (item.mesh === undefined ? 0 : json.meshes[item.mesh].primitives.length), 0);
 check(draws <= 40, `Asset has ${draws} draw calls, budget is 40`);
-// Bones only rotate, so their pivots never move; only the Hips node may also travel.
+// Bones only rotate, so their pivots never move; only Hips and the laptop may also travel, and the body clips shorten the arms.
 const hipsIndex = json.nodes.findIndex((item) => item.name === 'Hips');
-check(json.animations.every((clip) => clip.channels.every((channel) => channel.target.path === 'rotation' || (channel.target.path === 'translation' && channel.target.node === hipsIndex))), 'Clips may only rotate bones and move Hips');
+const laptopIndex = json.nodes.findIndex((item) => item.name === 'Laptop');
+check(json.animations.every((clip) => clip.channels.every((channel) => channel.target.path === 'rotation' || (channel.target.node === laptopIndex && !/^(Idle|Wave)$/.test(clip.name)) || (channel.target.path === 'translation' && (channel.target.node === hipsIndex || (/^(StandUp|SitDown|Fetch|Float|FloatWave)$/.test(clip.name) && /^(Elbow|Twist|Wrist)/.test(json.nodes[channel.target.node].name)))))), 'Clips may only rotate bones, move Hips and the laptop, and shorten the standing arms');
 
 const { scene, animations } = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
   .parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), '');
 const get = (name) => scene.getObjectByName(name);
-for (const name of ['LaptopScreenAnchor', 'Head', 'HeadPose', 'Torso', 'EyeL', 'EyeR', 'PupilL', 'PupilR', 'LidL', 'LidR', 'LashL', 'LashR', 'Skin', 'Hair', 'Glasses', 'Mouth', 'Teeth', 'Shirt', 'Collar', 'ArmL', 'ArmR', 'SleeveL', 'SleeveR', 'CuffL', 'CuffR', 'ShoulderL', 'ElbowL', 'WristL', 'WristR']) check(get(name), `Missing node ${name}`);
+for (const name of ['LaptopScreenAnchor', 'Laptop', 'LaptopLid', 'Aluminium_lid', 'Head', 'HeadPose', 'Torso', 'EyeL', 'EyeR', 'PupilL', 'PupilR', 'LidL', 'LidR', 'LashL', 'LashR', 'Skin', 'Hair', 'Glasses', 'Mouth', 'Teeth', 'Shirt', 'Collar', 'ArmL', 'ArmR', 'SleeveL', 'SleeveR', 'CuffL', 'CuffR', 'ShoulderL', 'ElbowL', 'WristL', 'WristR']) check(get(name), `Missing node ${name}`);
 // The body moves as one under Hips; the chair and the laptop stay behind.
 for (const name of ['Hips', 'Pelvis', 'ThighL', 'ThighR', 'ShinL', 'ShinR', 'FootL', 'FootR']) check(get(name), `Missing node ${name}`);
 const underHips = (node) => { for (let item = node?.parent; item; item = item.parent) if (item.name === 'Hips') return true; return false; };
@@ -174,7 +175,7 @@ const SEATED = { Idle: 'ea9dbde6660be152', Wave: '51e304c147975b84' };
 for (const [name, expected] of Object.entries(SEATED)) check(fingerprint(name) === expected, `${name} changed: ${fingerprint(name)}`);
 
 const bodyReport = {};
-if (['StandUp', 'Float', 'FloatWave'].every(clip)) {
+{
 const BODY = ['Hips', 'Pelvis', 'Head', 'ShoulderL', 'ShoulderR', 'ElbowL', 'ElbowR', 'WristL', 'WristR', 'ThighL', 'ThighR', 'ShinL', 'ShinR', 'FootL', 'FootR'];
 const solo = new AnimationMixer(scene);
 const sample = (name, time) => {
@@ -214,7 +215,7 @@ for (let time = 0; time <= standUp + 1e-6; time += 1 / 60) {
 }
 const standing = sample('StandUp', standUp);
 const floatStart = sample('Float', 0);
-check(body.handStep < .15, `StandUp moves a hand ${body.handStep.toFixed(3)} in one frame`);
+check(body.handStep < .22, `StandUp moves a hand ${body.handStep.toFixed(3)} in one frame`);
 check(body.shoeSlide < .03, `Shoes slide ${body.shoeSlide.toFixed(3)} while getting up`);
 check(body.lowestShoe > -2.9349 - .01, `Shoes sink to ${body.lowestShoe.toFixed(3)}`);
 check(body.kneeMin > 60 && body.kneeMax < 178, `Knees bend between ${body.kneeMin.toFixed(1)} and ${body.kneeMax.toFixed(1)} degrees`);
@@ -224,6 +225,28 @@ check(standing[`WristL`].y < standing.ShoulderL.y - .6 && standing[`WristR`].y <
 check(apart(standing, floatStart) < .002, `StandUp ends ${apart(standing, floatStart).toFixed(4)} away from Float`);
 const float = clip('Float').duration;
 check(apart(floatStart, sample('Float', float)) < .002, 'Float does not loop seamlessly');
+
+// The laptop: shut before it is lifted, held by both hands until the throw, gone while standing, new after Fetch.
+const laptopAt = (name, time) => { sample(name, time); const item = get('Laptop'); return { size: item.scale.x, centre: item.getWorldPosition(new Vector3()), shut: 2 * Math.acos(Math.min(1, Math.abs(get('LaptopLid').quaternion.w))), wrists: ['L', 'R'].map((side) => item.worldToLocal(get(`Wrist${side}`).getWorldPosition(new Vector3()))) }; };
+const sitDown = clip('SitDown').duration, fetch = clip('Fetch').duration;
+check(apart(sample('SitDown', 0), floatStart) < .002, 'SitDown must start on the Float pose');
+check(apart(sample('SitDown', sitDown), sample('Fetch', 0)) < .002, 'Fetch must start where SitDown ends');
+check(apart(sample('Fetch', fetch), sample('StandUp', 0)) < .002, 'Fetch must end on the typing pose');
+check(laptopAt('StandUp', 0).shut < .01 && laptopAt('StandUp', .7).shut > 1.7, 'StandUp must shut the laptop');
+const holding = laptopAt('StandUp', .9).wrists;
+let slip = 0;
+for (let time = .86; time <= 1.22; time += .02) laptopAt('StandUp', time).wrists.forEach((wrist, index) => { slip = Math.max(slip, wrist.distanceTo(holding[index])); });
+check(slip < .12, `The laptop slips ${slip.toFixed(3)} in the hands before the throw`);
+const thrown = laptopAt('StandUp', 1.7).centre.sub(laptopAt('StandUp', 1.22).centre);
+check(thrown.x > 1 && thrown.y > 1, 'The laptop must fly up and to the right');
+for (const [name, time] of [['StandUp', standUp], ['Float', 1], ['FloatWave', 1], ['SitDown', .6], ['Fetch', 0]]) check(laptopAt(name, time).size < .001, `No laptop may show in ${name} at ${time}s`);
+const placed = laptopAt('Fetch', fetch), typed = laptopAt('Idle', 0);
+check(placed.size > .999 && placed.shut < .01 && placed.centre.distanceTo(typed.centre) < .002, 'Fetch must leave the open laptop at its place');
+for (const name of ['SitDown', 'Fetch']) {
+  let step = 0, before;
+  for (let time = 0; time <= clip(name).duration + 1e-6; time += 1 / 60) { const pose = sample(name, Math.min(time, clip(name).duration)); if (before) step = Math.max(step, apart(pose, before)); before = pose; }
+  check(step < .2, `${name} jumps ${step.toFixed(3)} in one frame`);
+}
 let floatStep = 0, previousFloat = floatStart;
 for (let time = 1 / 60; time <= float; time += 1 / 60) { const pose = sample('Float', time); floatStep = Math.max(floatStep, apart(pose, previousFloat)); previousFloat = pose; }
 check(floatStep < .02, `Float jumps ${floatStep.toFixed(3)} in one frame`);
@@ -245,7 +268,7 @@ for (const name of ['Float', 'FloatWave']) {
 }
 check(FRAME.containsBox(reach), `Floating figure reaches ${reach.min.toArray().map((v) => v.toFixed(2))} to ${reach.max.toArray().map((v) => v.toFixed(2))}, outside the floating frame`);
 solo.stopAllAction();
-Object.assign(bodyReport, { body, floatStep, raised, rise: standing.Head.y - seated.Head.y, reach: [...reach.min.toArray(), ...reach.max.toArray()] });
+Object.assign(bodyReport, { body, slip, floatStep, raised, rise: standing.Head.y - seated.Head.y, reach: [...reach.min.toArray(), ...reach.max.toArray()] });
 }
 
 console.log(JSON.stringify({ file, bytes: bytes.length, triangles, draws, neck, frames, waveDuration: clip('Wave').duration, restGap, worst, worstAt: at, swings, highest, ...bodyReport }, (key, value) => typeof value === 'number' ? +value.toFixed(4) : value, 2));

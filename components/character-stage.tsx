@@ -48,7 +48,7 @@ export function CharacterStage({ paused, reducedMotion, onOpenSkills, characterH
   const [status, setStatus] = useState<Status>("loading");
   const [supported, setSupported] = useState(false);
   const [speech, setSpeech] = useState({ index: 0, replay: 0 });
-  const controls = useMemo<StageControls>(() => ({ ...idleControls(), characterRect: () => null, yaw: 0, pitch: 0, limit: .5, moved: false, invalidate: () => {} }), []);
+  const controls = useMemo<StageControls>(() => ({ ...idleControls(), characterRect: () => null, characterView: () => null, yaw: 0, pitch: 0, limit: .5, moved: false, invalidate: () => {} }), []);
   useEffect(() => {
     if (!controlsRef) return;
     controlsRef.current = controls;

@@ -9,8 +9,13 @@ export type CharacterControls = WinkControl & {
   /** `instant` jumps to the end, for a visitor who skipped the hero. */
   standUp: (instant?: boolean) => Promise<boolean>;
   sitDown: (instant?: boolean) => Promise<boolean>;
+  /** Seated with empty hands: takes a new laptop from behind the chair. Calls back when the typing goes on. */
+  fetchLaptop: (onDone: () => void) => void;
+  /** True while that lasts; `hurry` gets it over with. */
+  fetching: () => boolean;
+  hurry: () => void;
 };
 
 export const idleControls = (): CharacterControls => ({
-  greet: () => {}, wink: () => {}, standUp: async () => false, sitDown: async () => false,
+  greet: () => {}, wink: () => {}, standUp: async () => false, sitDown: async () => false, fetchLaptop: (onDone) => onDone(), fetching: () => false, hurry: () => {},
 });
