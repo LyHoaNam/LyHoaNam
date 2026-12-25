@@ -13,6 +13,7 @@ const FloatingScene = dynamic(() => import("./floating-scene"), { ssr: false });
 // The length of StandUp in public/models/developer.glb, so the flight and the legs finish together.
 const FLIGHT = 1400;
 const EASING = "cubic-bezier(.45, 0, .2, 1)";
+const BUBBLE_MS = 5000;
 
 class SceneBoundary extends Component<{ children: ReactNode; onError: () => void }, { failed: boolean }> {
   state = { failed: false };
@@ -52,11 +53,20 @@ export function FloatingCharacter({ phase, startRect, paused, still, reducedMoti
   const controls = useMemo(idleControls, []);
   const stage = useRef<HTMLDivElement>(null);
   const flight = useRef<Animation | null>(null);
+  const flightToCorner = useRef(true);
   const fraction = useRef<SeatedFraction | null>(null);
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState(false);
   const [dpr, setDpr] = useState(1);
   const [arrived, setArrived] = useState(0);
+  // The bubble sits over the page, so it shows a new line for a few seconds and then gets out of the way.
+  const [talking, setTalking] = useState(false);
+  useEffect(() => {
+    if (phase !== "floating") return;
+    setTalking(true);
+    const quiet = window.setTimeout(() => setTalking(false), BUBBLE_MS);
+    return () => window.clearTimeout(quiet);
+  }, [phase, line, arrived]);
   const onReady = useCallback((value: SeatedFraction) => { fraction.current = value; setReady(true); }, []);
   const onFailed = useCallback(() => setFailed(true), []);
   const moving = phase === "leaving" || phase === "returning";
@@ -91,8 +101,9 @@ export function FloatingCharacter({ phase, startRect, paused, still, reducedMoti
     const running = flight.current && flight.current.playState === "running" ? flight.current : null;
     let animation: Animation;
     if (running) {
-      // Scrolled back mid-flight: the same flight turns around from where it is.
-      running.playbackRate = phase === "leaving" ? 1 : -1;
+      // Scrolled back mid-flight: the same flight turns around from where it is. Its keyframes run hero → corner
+      // when it began as a departure, corner → hero when it began as a return.
+      running.playbackRate = (phase === "leaving") === flightToCorner.current ? 1 : -1;
       animation = running;
     } else if (target) {
       // The corner box itself never moves; the stage inside it flies.
@@ -102,6 +113,7 @@ export function FloatingCharacter({ phase, startRect, paused, still, reducedMoti
       flight.current?.cancel();
       // Held at the end, so a return does not snap back to the corner before the stage hides.
       animation = element.animate(phase === "leaving" ? frames : frames.reverse(), { duration: FLIGHT, easing: EASING, fill: "forwards" });
+      flightToCorner.current = phase === "leaving";
       flight.current = animation;
     } else {
       finish(true, phase);
@@ -128,7 +140,7 @@ export function FloatingCharacter({ phase, startRect, paused, still, reducedMoti
           </SceneBoundary>
         </button>
       </div>
-      {phase === "floating" && <div className="floating-speech">
+      {phase === "floating" && <div className={talking ? "floating-speech" : "floating-speech is-quiet"}>
         <SpeechBubble index={line} replay={arrived} lines={lines} paused={paused} still={still} onNext={noop} announce />
       </div>}
       {phase === "floating" && !reducedMotion && <button className="stage-button floating-pause" type="button" onClick={onPauseToggle}

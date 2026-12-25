@@ -65,7 +65,8 @@ function ContextWatch({ onLost }: { onLost: () => void }) {
 
 export default function FloatingScene({ controls, frameloop, dpr, still, reducedMotion, onReady, onFailed }: FloatingSceneProps) {
   return (
-    <Canvas className="floating-canvas" aria-hidden="true" camera={{ position: [0, 0, 14], fov: FOV }} dpr={dpr}
+    // Measured without transforms: the stage is scaled up while it flies, and the canvas must keep its resting size.
+    <Canvas className="floating-canvas" aria-hidden="true" camera={{ position: [0, 0, 14], fov: FOV }} dpr={dpr} resize={{ offsetSize: true }}
       gl={{ alpha: true, antialias: true }} frameloop={frameloop}>
       <ContextWatch onLost={onFailed} />
       <CharacterLights shadows={false} />

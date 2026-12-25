@@ -3,6 +3,10 @@
 import { useCallback, useEffect, useRef, useState, type FocusEvent } from "react";
 import { heroSkills, profile } from "@/content/portfolio";
 import { CharacterStage } from "./character-stage";
+import { FloatingCharacter } from "./floating-character";
+import { FLOAT_MARGIN, nextPhase, type FloatPhase } from "./float-phase";
+import type { StageControls } from "./hero-scene";
+import { sectionIds, sectionLines } from "@/content/speech";
 import { Icon } from "./icons";
 import { useLanguage } from "./language-provider";
 import { observePassed } from "./observe-passed";
@@ -42,6 +46,12 @@ export default function Portfolio({ buildMonth }: { buildMonth: string }) {
   const visualRef = useRef<HTMLDivElement>(null);
   const coverRef = useRef<HTMLElement>(null);
   const wasOpen = useRef(false);
+  const [manualPaused, setManualPaused] = useState(false);
+  const togglePause = useCallback(() => setManualPaused((value) => !value), []);
+  const [phase, setPhase] = useState<FloatPhase>("seated");
+  const [sectionLine, setSectionLine] = useState(0);
+  const stageControls = useRef<StageControls | null>(null);
+  const evaluate = useRef<() => void>(() => {});
   // Set between history.back() and its popstate. Closing twice then must not go back twice, and opening has to wait.
   const leaving = useRef<{ triggerId?: string; reopen?: () => void }>(undefined);
 
@@ -109,6 +119,63 @@ export default function Portfolio({ buildMonth }: { buildMonth: string }) {
     };
   }, []);
 
+  // The floating character: decide on every scroll whether the seated one is being lost from view.
+  const drawerOpen = drawer.open;
+  useEffect(() => {
+    const header = () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--header-space")) * parseFloat(getComputedStyle(document.documentElement).fontSize) || 92;
+    // A jump past the hero (a section link, or opening the page at a section) skips the stand-up.
+    let jumpedUntil = window.location.hash && window.location.hash !== drawerHash && window.location.hash !== "#home" ? Infinity : 0;
+    const onClick = (event: MouseEvent) => {
+      const link = (event.target as Element | null)?.closest?.("a[href^='#']");
+      const hash = link?.getAttribute("href");
+      if (hash && hash !== "#home" && hash !== "#main" && hash !== drawerHash) jumpedUntil = performance.now() + 1500;
+    };
+    let frame = 0;
+    const update = () => {
+      frame = 0;
+      const rect = stageControls.current?.characterRect();
+      const hero = heroRef.current, cover = coverRef.current;
+      setPhase((current) => {
+        const away = current === "leaving" || current === "floating";
+        const margin = away ? FLOAT_MARGIN : 0;
+        let lost = false;
+        if (rect && hero && cover) {
+          // Pinned hero: the next section rises over the character's knees. Unpinned: its head passes under the header.
+          lost = getComputedStyle(hero).position === "sticky"
+            ? cover.getBoundingClientRect().top < rect.top + rect.height * .72 + margin
+            : rect.top < header() - margin;
+        }
+        const jumped = performance.now() < jumpedUntil;
+        if (!lost && jumpedUntil === Infinity) jumpedUntil = 0;
+        return nextPhase(current, { lost, atTop: window.scrollY < 4, reducedMotion, jumped, drawerOpen });
+      });
+    };
+    const schedule = () => { if (!frame) frame = requestAnimationFrame(update); };
+    evaluate.current = schedule;
+    window.addEventListener("scroll", schedule, { passive: true });
+    window.addEventListener("resize", schedule);
+    document.addEventListener("click", onClick, true);
+    // The hero scene reports its character a moment after it loads.
+    const retry = window.setInterval(() => { if (stageControls.current?.characterRect()) { window.clearInterval(retry); schedule(); } }, 250);
+    return () => {
+      window.removeEventListener("scroll", schedule);
+      window.removeEventListener("resize", schedule);
+      document.removeEventListener("click", onClick, true);
+      window.clearInterval(retry);
+      cancelAnimationFrame(frame);
+    };
+  }, [reducedMotion, drawerOpen]);
+  const settle = useCallback((to: FloatPhase) => {
+    setPhase((current) => (current === "leaving" && to === "floating") || (current === "returning" && to === "seated") ? to : current);
+    evaluate.current();
+  }, []);
+  const characterRect = useCallback(() => stageControls.current?.characterRect() ?? null, []);
+  const goHome = useCallback(() => window.scrollTo({ top: 0 }), []);
+  useEffect(() => {
+    const sections = sectionIds.flatMap((id) => document.getElementById(id) ?? []);
+    return observePassed(sections, 40, (index) => setSectionLine(Math.max(0, index)));
+  }, []);
+
   // The browser counts a covered sticky control as visible, so bring the hero back when focus lands in it.
   const revealFocus = (event: FocusEvent<HTMLElement>) => {
     if (event.currentTarget.offsetHeight > window.innerHeight) return;
@@ -145,7 +212,8 @@ export default function Portfolio({ buildMonth }: { buildMonth: string }) {
             </div>
           </div>
           <div className="hero-visual" ref={visualRef}>
-            <CharacterStage paused={!heroVisible || heroCovered || !pageVisible || drawer.open} reducedMotion={reducedMotion} onOpenSkills={openDrawer} />
+            <CharacterStage paused={!heroVisible || heroCovered || !pageVisible || drawer.open || phase === "floating"} reducedMotion={reducedMotion} onOpenSkills={openDrawer}
+              characterHidden={phase !== "seated"} controlsRef={stageControls} manualPaused={manualPaused} onPauseToggle={togglePause} />
           </div>
         </section>
 
@@ -156,6 +224,8 @@ export default function Portfolio({ buildMonth }: { buildMonth: string }) {
         <ContactSection />
       </main>
 
+      <FloatingCharacter phase={phase} startRect={characterRect} paused={!pageVisible} still={reducedMotion || manualPaused} reducedMotion={reducedMotion}
+        hidden={drawer.open} manualPaused={manualPaused} line={sectionLine} lines={sectionLines} onSettled={settle} onPauseToggle={togglePause} onHome={goHome} />
       <SkillsDrawer state={drawer} onClose={closeDrawer} />
     </>
   );

@@ -30,8 +30,11 @@ function supportsWebGL() {
   } catch { return false; }
 }
 
-export function CharacterStage({ paused, reducedMotion, onOpenSkills, characterHidden = false, controlsRef }: {
+export function CharacterStage({ paused, reducedMotion, onOpenSkills, characterHidden = false, controlsRef, manualPaused, onPauseToggle }: {
   paused: boolean;
+  /** The visitor's pause, shared with the floating character. */
+  manualPaused: boolean;
+  onPauseToggle: () => void;
   /** The floating character has the body. */
   characterHidden?: boolean;
   /** Filled with the stage's controls, for the floating character to take over from. */
@@ -44,7 +47,6 @@ export function CharacterStage({ paused, reducedMotion, onOpenSkills, characterH
   const [compact, setCompact] = useState(false);
   const [status, setStatus] = useState<Status>("loading");
   const [supported, setSupported] = useState(false);
-  const [manualPaused, setManualPaused] = useState(false);
   const [speech, setSpeech] = useState({ index: 0, replay: 0 });
   const controls = useMemo<StageControls>(() => ({ ...idleControls(), characterRect: () => null, yaw: 0, pitch: 0, limit: .5, moved: false, invalidate: () => {} }), []);
   useEffect(() => {
@@ -124,7 +126,7 @@ export function CharacterStage({ paused, reducedMotion, onOpenSkills, characterH
         <SpeechBubble index={speech.index} replay={speech.replay} paused={paused} still={still} onNext={next} />
         <div className="stage-controls">
           <button className="stage-button wave-control" type="button" onClick={greet} aria-label={t("Say hello")} title={t("Say hello")}><span aria-hidden="true">👋</span></button>
-          {!reducedMotion && <button className="stage-button speech-toggle" type="button" onClick={() => setManualPaused((value) => !value)} aria-label={manualPaused ? t("Resume animation") : t("Pause animation")} title={manualPaused ? t("Resume animation") : t("Pause animation")}>
+          {!reducedMotion && <button className="stage-button speech-toggle" type="button" onClick={onPauseToggle} aria-label={manualPaused ? t("Resume animation") : t("Pause animation")} title={manualPaused ? t("Resume animation") : t("Pause animation")}>
             <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">{manualPaused ? <path d="M7 4.5v15l12.5-7.5z" /> : <path d="M6 5h4.2v14H6zM13.8 5H18v14h-4.2z" />}</svg>
           </button>}
           {live && <button className="stage-button reset-view" type="button" onClick={reset} aria-label={t("Reset view")} title={t("Reset view")}>

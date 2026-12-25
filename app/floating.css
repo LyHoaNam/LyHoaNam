@@ -10,6 +10,7 @@
 
 /* The bubble sits towards the content, above the character's shoulder. */
 .floating-speech { position: absolute; right: calc(100% - 1.25rem); bottom: 70%; width: max-content; max-width: min(15rem, calc(100vw - 12rem)); pointer-events: auto; animation: floating-in 240ms ease-out both; }
+.floating-speech.is-quiet { visibility: hidden; opacity: 0; transition: opacity 300ms ease, visibility 0s 300ms; }
 .floating-speech .speech-wrap { position: static; width: auto; }
 .floating-speech .speech-bubble { font-size: .9375rem; }
 .floating-speech .speech-bubble::after { left: auto; right: 1.1rem; }
