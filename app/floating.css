@@ -1,0 +1,33 @@
+/* The floating character: a fixed box in the corner. The stage inside it flies in from the hero (components/floating-character.tsx). */
+.floating { position: fixed; z-index: 30; right: 1rem; bottom: max(1rem, env(safe-area-inset-bottom)); width: 10rem; height: 12.5rem; pointer-events: none; }
+.floating[hidden] { display: none; }
+/* Back in the chair: the hero needs a moment to draw its own body, so this one stays on top of it and then fades. */
+.floating[data-phase="seated"] { visibility: hidden; opacity: 0; transition: opacity 120ms linear 80ms, visibility 0s 200ms; }
+.floating[data-phase="seated"] .floating-character { pointer-events: none; }
+.floating-stage { position: absolute; inset: 0; transform-origin: 0 0; will-change: transform; }
+.floating-character { display: block; width: 100%; height: 100%; padding: 0; color: inherit; background: none; border: 0; border-radius: 1rem; cursor: pointer; pointer-events: auto; }
+.floating[data-phase="leaving"] .floating-character, .floating[data-phase="returning"] .floating-character { pointer-events: none; }
+.floating-character:focus-visible { outline: 3px solid var(--red); outline-offset: 2px; }
+/* Larger than the button by BLEED (components/character-frame.ts): the laptop is thrown out of the box. */
+.floating-character { position: relative; }
+.floating-canvas { position: absolute !important; top: -35%; left: 0; width: 200% !important; height: 135% !important; pointer-events: none !important; }
+.floating-canvas * { pointer-events: none !important; }
+
+/* The bubble sits towards the content, above the character's shoulder. */
+.floating-speech { position: absolute; right: calc(100% - 1.25rem); bottom: 70%; width: max-content; max-width: min(15rem, calc(100vw - 12rem)); pointer-events: auto; animation: floating-in 240ms ease-out both; }
+.floating-speech.is-quiet { visibility: hidden; opacity: 0; transition: opacity 300ms ease, visibility 0s 300ms; }
+.floating-speech .speech-wrap { position: static; width: auto; }
+.floating-speech .speech-bubble { font-size: .9375rem; }
+/* The character stands to the right, so the tail leaves the right-hand side at the height of its face. */
+.floating-speech .speech-bubble::after { left: auto; right: -9px; bottom: .85rem; border-width: 1.5px 1.5px 0 0; }
+.floating-pause { position: absolute; top: -.25rem; right: -.25rem; width: 2.5rem; height: 2.5rem; pointer-events: auto; animation: floating-in 240ms ease-out both; }
+
+@keyframes floating-in { from { opacity: 0; transform: translateY(4px); } }
+@media (prefers-reduced-motion: reduce) { .floating-speech, .floating-pause { animation: none; } .floating[data-phase="seated"] { transition: none; } }
+
+@media (max-width: 620px) {
+  .floating { right: .5rem; width: 7rem; height: 8.75rem; }
+  .floating-speech { right: calc(100% - .75rem); max-width: min(12rem, calc(100vw - 8.5rem)); }
+  .floating-speech .speech-bubble { padding: .5rem .7rem; font-size: .875rem; }
+  .floating-pause { width: 2.25rem; height: 2.25rem; }
+}
