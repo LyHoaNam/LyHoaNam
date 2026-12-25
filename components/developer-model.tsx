@@ -7,8 +7,9 @@ import { clone } from "three/examples/jsm/utils/SkeletonUtils.js";
 import * as THREE from "three";
 import { CharacterEyes } from "./character-eyes";
 import type { CharacterControls } from "./character-controls";
+import { MODEL_VERSION } from "./model-version";
 
-const MODEL_URL = "/models/developer.glb";
+const MODEL_URL = `/models/developer.glb?v=${MODEL_VERSION}`;
 const FADE = .18;
 const BREATH = { period: 4.2, width: .006, height: .008, depth: .016 };
 const TORSO_HEIGHT = 1.6; // from the waist pivot to the neck

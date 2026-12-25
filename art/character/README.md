@@ -21,7 +21,7 @@ node scripts/verify-character.mjs
 
 To use manual edits of `developer-v2.blend` instead, export it from Blender as `developer-v2-export.glb` (glTF binary, no animations, active vertex colour) and run the two Node scripts.
 
-`build-character.mjs` writes both clips, simplifies the sculpt and applies meshopt. `verify-character.mjs` checks size, names, skin weights, the neck under head sway, and every frame of the wave including both cross-fades. After a visible change, render `public/models/developer-poster.webp` again: it is the still image for browsers without WebGL.
+`build-character.mjs` writes the clips and `components/model-version.ts` (a hash of the model, put in its URL so browsers never keep an old model), simplifies the sculpt and applies meshopt. `verify-character.mjs` checks size, names, skin weights, the neck under head sway, and every frame of the wave including both cross-fades. After a visible change, render `public/models/developer-poster.webp` again: it is the still image for browsers without WebGL.
 
 ## Runtime contract
 

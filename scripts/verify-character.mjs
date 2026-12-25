@@ -10,6 +10,11 @@ const file = process.argv[2] ?? fileURLToPath(new URL('../public/models/develope
 const failures = [];
 const check = (condition, message) => { if (!condition) failures.push(message); };
 const bytes = readFileSync(file);
+// The page asks for the model by this hash (components/model-version.ts); a stale one would serve browsers a cached old model.
+if (!process.argv[2]) {
+  const version = readFileSync(fileURLToPath(new URL('../components/model-version.ts', import.meta.url)), 'utf8').match(/MODEL_VERSION = "(\w+)"/)?.[1];
+  check(version === createHash('sha256').update(bytes).digest('hex').slice(0, 12), `components/model-version.ts (${version}) does not match the model: run node scripts/build-character.mjs`);
+}
 const json = JSON.parse(bytes.subarray(20, 20 + bytes.readUInt32LE(12)));
 const triangles = json.meshes.flatMap((mesh) => mesh.primitives).reduce((sum, item) => sum + json.accessors[item.indices].count / 3, 0);
 check(bytes.readUInt32LE(0) === 0x46546c67, 'Not a GLB file');

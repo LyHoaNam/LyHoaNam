@@ -2,7 +2,8 @@
 //   node scripts/build-character.mjs [source.glb] [output.glb]
 // 1. writes the Idle and Wave clips from the rest pose with rotations only, so bone pivots never move
 // 2. simplifies the dense sculpt (exact normals and baked shading are kept) and compresses with meshopt
-import { statSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { readFileSync, statSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS, KHRMaterialsUnlit } from '@gltf-transform/extensions';
@@ -10,9 +11,11 @@ import { dedup, meshopt, prune, simplifyPrimitive, weldPrimitive } from '@gltf-t
 import { MeshoptDecoder, MeshoptEncoder, MeshoptSimplifier } from 'meshoptimizer';
 import { MathUtils, Matrix4, Quaternion, Vector3 } from 'three';
 
+const modelHash = (bytes) => createHash('sha256').update(bytes).digest('hex').slice(0, 12);
 const path = (relative) => fileURLToPath(new URL(relative, import.meta.url));
 const source = process.argv[2] ?? path('../art/character/developer-v2-export.glb');
 const output = process.argv[3] ?? path('../public/models/developer.glb');
+const versionFile = path('../components/model-version.ts');
 
 await Promise.all([MeshoptDecoder.ready, MeshoptEncoder.ready, MeshoptSimplifier.ready]);
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS)
@@ -292,4 +295,6 @@ for (const item of root.listNodes()) {
 const after = count();
 await document.transform(dedup(), prune({ keepLeaves: true }), meshopt({ encoder: MeshoptEncoder, level: 'medium', quantizePosition: 14, quantizeNormal: 10, quantizeColor: 8 }));
 await io.write(output, document);
+// The model is cached for a day under a fixed name, so its URL carries a hash of its bytes: a new model gets a new URL.
+if (!process.argv[3]) writeFileSync(versionFile, `// Written by scripts/build-character.mjs: a hash of public/models/developer.glb, so browsers fetch each new model.\nexport const MODEL_VERSION = "${modelHash(readFileSync(output))}";\n`);
 console.log(JSON.stringify({ output, bytes: statSync(output).size, trianglesBefore: before, trianglesAfter: after, draws: root.listNodes().reduce((sum, item) => sum + (item.getMesh()?.listPrimitives().length ?? 0), 0), palmTurn }));
