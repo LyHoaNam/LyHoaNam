@@ -8,9 +8,8 @@ import * as THREE from "three";
 import { CharacterEyes } from "./character-eyes";
 import { STANDING_TURN } from "./character-frame";
 import type { CharacterControls } from "./character-controls";
-import { MODEL_VERSION } from "./model-version";
+import { MODEL_URL } from "./model-url";
 
-const MODEL_URL = `/models/developer.glb?v=${MODEL_VERSION}`;
 const FADE = .18;
 const THROWN = 1.25; // when StandUp lets go of the laptop, in seconds
 const BREATH = { period: 4.2, width: .006, height: .008, depth: .016 };

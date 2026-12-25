@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useLanguage } from "./language-provider";
 import { speechMessages } from "@/content/speech";
 
@@ -29,7 +29,7 @@ export function SpeechBubble({ index, replay, paused, still, onNext, lines = spe
   const message = t(lines[index]);
   const line = `${replay}:${message}`;
   const [typed, setTyped] = useState({ line, count: 0 });
-  const letters = graphemes(message);
+  const letters = useMemo(() => graphemes(message), [message]);
   const count = still ? letters.length : typed.line === line ? typed.count : 0;
   const length = letters.length;
 

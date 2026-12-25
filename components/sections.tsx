@@ -1,6 +1,6 @@
 "use client";
 
-import type { CSSProperties, Ref } from "react";
+import { memo, type CSSProperties, type Ref } from "react";
 import { agentTeam, aiStatement, aiWork, peopleSkills, profile, skillAreas, undatedWork } from "@/content/portfolio";
 import { AiLoop, Gate } from "./ai-loop";
 import { CopyEmail } from "./copy-email";
@@ -11,7 +11,8 @@ import { WorkTimeline } from "./work-timeline";
 
 const order = (index: number) => ({ "--i": index }) as CSSProperties;
 
-export function AiSection({ ref }: { ref: Ref<HTMLElement> }) {
+// Memoized: the page renders again whenever the character changes place, and the sections do not depend on that.
+export const AiSection = memo(function AiSection({ ref }: { ref: Ref<HTMLElement> }) {
   const { t } = useLanguage();
   const headingRef = useReveal<HTMLDivElement>();
   return (
@@ -52,9 +53,9 @@ export function AiSection({ ref }: { ref: Ref<HTMLElement> }) {
       </div>
     </section>
   );
-}
+});
 
-export function WorkSection({ buildMonth }: { buildMonth: string }) {
+export const WorkSection = memo(function WorkSection({ buildMonth }: { buildMonth: string }) {
   const { t } = useLanguage();
   return (
     <section className="section work" id="work" aria-labelledby="work-title">
@@ -70,9 +71,9 @@ export function WorkSection({ buildMonth }: { buildMonth: string }) {
       </div>
     </section>
   );
-}
+});
 
-export function SkillsSection({ onOpenSkills }: { onOpenSkills: (groupId?: string, triggerId?: string) => void }) {
+export const SkillsSection = memo(function SkillsSection({ onOpenSkills }: { onOpenSkills: (groupId?: string, triggerId?: string) => void }) {
   const { t } = useLanguage();
   return (
     <section className="section skills" id="skills" aria-labelledby="skills-heading">
@@ -91,9 +92,9 @@ export function SkillsSection({ onOpenSkills }: { onOpenSkills: (groupId?: strin
       </div>
     </section>
   );
-}
+});
 
-export function PeopleSection() {
+export const PeopleSection = memo(function PeopleSection() {
   const { t } = useLanguage();
   const listRef = useReveal<HTMLDivElement>();
   return (
@@ -106,9 +107,9 @@ export function PeopleSection() {
       </div>
     </section>
   );
-}
+});
 
-export function ContactSection() {
+export const ContactSection = memo(function ContactSection() {
   const { t } = useLanguage();
   const mailRef = useReveal<HTMLDivElement>();
   return (
@@ -131,4 +132,4 @@ export function ContactSection() {
       </div>
     </section>
   );
-}
+});
