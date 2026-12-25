@@ -1,3 +1,5 @@
+import type { TechId } from "./tech";
+
 export type Profile = {
   name: string;
   role: string;
@@ -35,6 +37,7 @@ export type DatedWork = {
   lead?: string;
   highlights?: string[];
   summary?: string;
+  tech?: TechId[]; // most telling first
 };
 
 export const profile: Profile = {
@@ -161,6 +164,7 @@ export const datedWork: DatedWork[] = [
     period: "Mid-2026 — present",
     chart: { label: "Backend", start: "2026-06", roughStart: true },
     lead: "Working in backend roles on a very large financial system.",
+    tech: ["go", "postgres", "grpc", "openapi", "aws", "docker", "actions", "github"],
   },
   {
     id: "security",
@@ -180,6 +184,7 @@ export const datedWork: DatedWork[] = [
       "Managed the AI's context, using information from the team and the PO.",
       "Code went through linting, formatting, tests and Copilot review before my own final review.",
     ],
+    tech: ["claude", "copilot", "react", "typescript", "vite", "antd", "tanstack", "eslint", "prettier", "vitest", "github"],
   },
   {
     id: "cms",
@@ -192,6 +197,7 @@ export const datedWork: DatedWork[] = [
       "Worked in a 2–3 person squad to clarify ambiguous user stories and deliver fintech/CIC features on a weekly release cadence.",
       "Resolved a longstanding scrolling and UX architecture issue, improving the experience and reducing technical debt.",
     ],
+    tech: ["go", "react", "typescript", "vite", "postgres", "mysql", "antd", "redux", "tanstack", "router", "tailwind", "next", "nuxt", "vue", "grpc", "swagger", "playwright", "aws", "terraform", "docker", "actions", "pnpm", "sass", "biome"],
   },
   {
     id: "platform",
@@ -205,6 +211,7 @@ export const datedWork: DatedWork[] = [
       "Defined and rolled out Copilot instruction standards to improve consistency and reduce rework.",
       "Built a searchable frontend knowledge library, and contributed to Teq-superlate, an npm scaffolder with quality gates.",
     ],
+    tech: ["chrome", "copilot", "jira", "aws", "npm", "react", "vue", "next", "nuxt", "biome", "eslint", "github"],
   },
   {
     id: "nuxt",
@@ -213,6 +220,7 @@ export const datedWork: DatedWork[] = [
     role: "Senior Developer / Frontend Team Leader",
     chart: { label: "Nuxt", start: "2024-03", end: "2024-10" },
     summary: "Set up the Nuxt architecture, conventions and reusable modules, introduced Storybook, and delivered SSO login.",
+    tech: ["nuxt", "vue", "typescript", "pinia", "tailwind", "sass", "storybook"],
   },
   {
     id: "next",
@@ -225,6 +233,7 @@ export const datedWork: DatedWork[] = [
       "Built a custom NextAuth-based authentication solution enabling a single login across multiple sites.",
       "Improved the performance score from about 50 to 80 through code splitting, image optimization, caching and render profiling.",
     ],
+    tech: ["next", "react", "typescript", "redux", "antd", "tailwind", "sass", "jest", "eslint", "prettier", "lighthouse"],
   },
 ];
 

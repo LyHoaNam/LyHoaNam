@@ -81,7 +81,7 @@ export const vi: Record<string, string> = {
   "The agents wrote design rules to make my choice work.": "Các agent viết quy tắc thiết kế để lựa chọn của mình hoạt động tốt.",
 
   // Work
-  "Selected work": "Dự án tiêu biểu", "Other projects": "Dự án khác", "Education": "Học vấn",
+  "Selected work": "Dự án tiêu biểu", "Other projects": "Dự án khác", "Education": "Học vấn", "Technologies": "Công nghệ",
   "Backend development in Go": "Phát triển backend bằng Go", "Mid-2026 — present": "Giữa 2026 — nay",
   "Backend": "Backend",
   "Working in backend roles on a very large financial system.": "Đang tham gia các vai trò backend trong một hệ thống tài chính rất lớn.",

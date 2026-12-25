@@ -133,7 +133,7 @@ html[lang="vi"] .section-heading .ai-lead { line-height: 1.32; }
 
 /* ============ WORK: timeline ============ */
 .timeline { display: grid; grid-template-columns: var(--columns); gap: 0 3rem; }
-.tl-chart { position: sticky; top: calc(var(--header-space) + 1.25rem); align-self: start; display: grid; grid-template-columns: 3.4rem 1fr; grid-template-rows: clamp(22rem, calc(100svh - 19rem), 33rem) auto; margin-right: 2.5rem; }
+.tl-chart { --chart-height: clamp(22rem, calc(100svh - 19rem), 33rem); position: sticky; top: calc(var(--header-space) + 1.25rem); align-self: start; display: grid; grid-template-columns: 3.4rem 1fr; grid-template-rows: var(--chart-height) auto; margin-right: 2.5rem; }
 .tl-axis { position: relative; grid-column: 1 / -1; grid-row: 1; }
 .tl-tick { position: absolute; right: 0; bottom: var(--at); left: 0; border-top: 1px solid var(--line); }
 .tl-tick span { position: absolute; bottom: 100%; left: 0; font: 600 .875rem/1.5 var(--mono); }
@@ -146,8 +146,8 @@ html[lang="vi"] .section-heading .ai-lead { line-height: 1.32; }
 .tl-label { display: none; font-weight: 600; font-size: .8125rem; }
 .tl-bar { position: absolute; inset: 0; padding: .55rem .6rem; overflow: hidden; background: var(--paper); border: 1.5px solid var(--navy); border-radius: .5rem; font-weight: 600; font-size: .9rem; line-height: 1.25; clip-path: inset(0); transition: clip-path var(--t-draw) var(--e-out) var(--wait, 0ms); }
 .is-ongoing .tl-bar { border-top: 0; border-radius: 0 0 .5rem .5rem; padding-top: 1rem; }
-.is-short .tl-bar { display: flex; align-items: center; padding-block: 0; font-size: .85rem; line-height: 1; }
-.is-short .tl-bar i { display: flex; align-items: center; }
+.is-short .tl-bar { font-size: .85rem; line-height: 1; }
+.is-tiny .tl-bar, .is-tiny .tl-bar i { display: flex; align-items: center; padding-block: 0; }
 .is-rough .tl-bar { border-bottom-style: dashed; } /* the start month is not known */
 .is-rough-end .tl-bar { border-top-style: dashed; }
 .tl-bar i { position: absolute; inset: 0; padding: inherit; background: var(--beam); font-style: normal; clip-path: inset(100% 0 0 0); transition: clip-path var(--t-mark) var(--e-out); }
@@ -157,6 +157,43 @@ html[lang="vi"] .section-heading .ai-lead { line-height: 1.32; }
 .tl-chart-origin::before { position: absolute; top: -2.1rem; left: 1.4rem; height: 1.9rem; content: ""; border-left: 2px dashed var(--navy); }
 .tl-chart-origin .tl-bar { position: relative; grid-column: 2; }
 .tl-chart-origin > span { align-self: center; font: 600 .875rem/1.3 var(--mono); }
+
+/* Technologies of the active entry, as stickers inside its bar. */
+.tone-navy { --tone: var(--navy); } .tone-red { --tone: var(--red-deep); } .tone-orange { --tone: var(--burnt-orange); } .tone-blue { --tone: #3c7f99; } .tone-mint { --tone: var(--mint-deep); }
+.tech-icon { flex: none; fill: var(--tone); }
+.tl-stickers { --tile: clamp(1.4rem, calc(var(--chart-height) * .05), 1.65rem); position: absolute; z-index: 3; inset: 0; container-type: size; pointer-events: none; }
+.tl-stickers b { display: block; visibility: hidden; padding: .55rem .6rem .4rem; border: solid transparent; border-width: 0 1.5px; font-weight: 600; font-size: .9rem; line-height: 1.25; }
+.is-ongoing .tl-stickers b { padding-top: 1rem; }
+.is-short .tl-stickers b { font-size: .85rem; line-height: 1; }
+.is-tiny .tl-stickers { inset: calc(100% + .3rem) 0 auto; container-type: inline-size; }
+.is-tiny .tl-stickers b { display: none; }
+.tl-tiles { display: grid; grid-template-columns: repeat(4, var(--tile)); grid-auto-rows: var(--tile); gap: .22rem; letter-spacing: -.02em; justify-content: center; width: max-content; min-width: 100%; }
+.tl-tile { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .15rem; background: #fff; border: 1.5px solid var(--navy); border-radius: .4rem; box-shadow: 1.5px 1.5px 0 var(--tone); font-weight: 600; font-size: .65rem; line-height: 1.1; white-space: nowrap; pointer-events: auto; transition: transform 420ms var(--e-out) calc(var(--i) * 28ms), opacity 160ms linear calc(var(--i) * 28ms); }
+.tl-tile > span { display: none; }
+.tl-tile .tech-icon { width: 68%; height: 68%; }
+.tl-tile .is-wide { width: 88%; }
+/* Tall bars have room for names. */
+@container (min-width: 7.5rem) and (min-height: 18rem) {
+  .tl-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 2.45rem; gap: .3rem .25rem; width: auto; padding: 0 .15rem; letter-spacing: -.045em; }
+  .tl-tile > span { display: block; }
+  .tl-tile .tech-icon { width: 1.25rem; height: 1.25rem; }
+  .tl-tile .is-wide { width: 1.9rem; }
+}
+/* A long list in a low bar runs over to the side, not over the title of the bar below. */
+@container (max-height: 13.9rem) { .tl-tiles.is-many { grid-template-columns: repeat(5, var(--tile)); } .tl-stickers b:has(+ .is-many) { min-height: calc(1.4rem + 2.5em); } } /* also clears a two-line title beside it */
+@container (max-height: 10.9rem) { .tl-tiles.is-many { grid-template-columns: repeat(6, var(--tile)); } }
+@container (max-width: 6rem) and (min-height: 11rem) { .tl-tiles:not(.is-many) { grid-template-columns: repeat(3, var(--tile)); } }
+.tl-stickers[data-active="false"] { visibility: hidden; transition: visibility 0s 180ms; }
+.tl-stickers[data-active="false"] .tl-tile { opacity: 0; transform: translateY(.6rem) scale(.6); transition-duration: 180ms; transition-delay: 0s; }
+
+/* The same list inside each entry: for screen readers beside the chart, on show where the chart does not stay in view. */
+.tl-tech { display: flex; flex-wrap: wrap; gap: .45rem; margin-top: 1.1rem; }
+.tl-tech li { display: flex; align-items: center; gap: .4rem; padding: .2rem .55rem; background: #fff; border: 1.5px solid var(--navy); border-radius: .4rem; box-shadow: 2px 2px 0 var(--tone); font-weight: 600; font-size: .8125rem; }
+.tl-tech .tech-icon { width: 1rem; height: 1rem; }
+.tl-tech .is-wide { width: 1.6rem; }
+@media screen and (min-width: 901px) and (scripting: enabled) {
+  .tl-tech { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); }
+}
 
 .tl-main ol { margin: 0; padding: 0; list-style: none; }
 .tl-dated { position: relative; view-timeline: --tl block; view-timeline-inset: 40% 59%; }
@@ -192,6 +229,7 @@ li.tl-entry:last-child { padding-bottom: 2.5rem; }
 @media (min-width: 901px) and (max-width: 1200px) {
   .tl-lanes { gap: .3rem; }
   .tl-lanes .tl-bar { padding-inline: .3rem; font-size: .8rem; }
+  .tl-lanes .tl-stickers b { padding-inline: .3rem; font-size: .8rem; }
 }
 
 /* ============ <= 900: vertical loop, horizontal chart ============ */
@@ -230,7 +268,7 @@ li.tl-entry:last-child { padding-bottom: 2.5rem; }
   .tl-label { position: absolute; top: 0; right: calc(100% + .4rem); bottom: 0; display: flex; align-items: center; white-space: nowrap; background: var(--paper); height: 1.4rem; margin-block: auto; }
   .tl-bar i { display: flex; align-items: center; clip-path: inset(0 100% 0 0); }
   [data-reveal="armed"] .tl-bar { clip-path: inset(0 100% 0 0); }
-  .tl-chart-origin { display: none; }
+  .tl-chart-origin, .tl-stickers { display: none; }
   .tl-main { padding-left: 2.1rem; }
   .tl-spine, .tl-origin::before { left: -1.6rem; }
   .tl-node { left: calc(-1.6rem + 2px); width: 1.2rem; height: 1.2rem; }
@@ -268,7 +306,7 @@ li.tl-entry:last-child { padding-bottom: 2.5rem; }
 /* On paper: everything in its final state, with the section colours the light text needs. */
 @media print {
   body { print-color-adjust: exact; }
-  .site-header, .drawer-shell, .loop-toggle, .copy-email, .run, .skip-link, .tl-bar i, .tl-date.mark::after { display: none; }
+  .site-header, .drawer-shell, .loop-toggle, .copy-email, .run, .skip-link, .tl-stickers, .tl-bar i, .tl-date.mark::after { display: none; }
   .hero, .tl-chart { position: static; }
   .tl-spine::after { animation: none; }
   .mark::after, .tl-bar { clip-path: inset(-3px) !important; }
