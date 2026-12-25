@@ -6,15 +6,15 @@ import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { SVGLoader } from "three/examples/jsm/loaders/SVGLoader.js";
 import { DeveloperModel } from "./developer-model";
+import type { CharacterControls } from "./character-controls";
 import { technologies, type HighlightedTechnology } from "@/content/portfolio";
 
 /** Shared with the stage, which owns dragging so that it works outside the canvas objects too. */
-export type StageControls = {
+export type StageControls = CharacterControls & {
   yaw: number;
   pitch: number;
   limit: number;
   moved: boolean;
-  greet: () => void;
   invalidate: () => void;
 };
 

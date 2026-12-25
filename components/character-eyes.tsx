@@ -3,12 +3,15 @@
 import { useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
+import type { WinkControl } from "./character-controls";
 
 const BLINK = { duration: .2, closed: .08 };
+const WINK = .5;
+
 // The ovals slide on the face; the cheek curves back, so moving outwards also moves them inwards.
 const GAZE = { x: .035, y: .03, curve: .55 };
 
-export function CharacterEyes({ still, eyes }: { still: boolean; eyes: THREE.Object3D[] }) {
+export function CharacterEyes({ still, eyes, wink }: { still: boolean; eyes: THREE.Object3D[]; wink?: WinkControl }) {
   // Animated nodes start from their authored place, so the art can move without changes here.
   // With a white, the iris moves inside it; without one, the whole oval moves.
   const rest = useMemo(() => eyes.map((eye) => {
@@ -20,6 +23,12 @@ export function CharacterEyes({ still, eyes }: { still: boolean; eyes: THREE.Obj
     return { eye, lids, moving, x, y, curve, centre: eye.position.clone(), position: moving.position.clone(), glint: pupil ? [] : eye.children };
   }), [eyes]);
   const blink = useRef({ wait: 2.2, time: 0 });
+  const winking = useRef<{ side: "L" | "R"; time: number } | null>(null);
+  useEffect(() => {
+    if (!wink) return;
+    wink.wink = (side) => { winking.current = { side, time: 0 }; };
+    return () => { wink.wink = () => {}; };
+  }, [wink]);
   const cursor = useRef({ x: 0, y: 0, active: false });
   const scratch = useMemo(() => ({
     ray: new THREE.Raycaster(), pointer: new THREE.Vector2(),
@@ -72,8 +81,15 @@ export function CharacterEyes({ still, eyes }: { still: boolean; eyes: THREE.Obj
     scratch.current.lerp(scratch.target, still ? 1 : 1 - Math.exp(-10 * Math.min(delta, .05)));
 
     const state = blink.current;
-    let closed = 0;
-    if (!still) {
+    let closed = 0, winked = 0;
+    const winkState = winking.current;
+    if (winkState && !still) {
+      winkState.time += Math.min(delta, .05);
+      const progress = Math.min(winkState.time / WINK, 1);
+      // Shut quickly, hold a moment, open slowly.
+      winked = progress < .3 ? THREE.MathUtils.smoothstep(progress, 0, .22) : 1 - THREE.MathUtils.smoothstep(progress, .55, 1);
+      if (progress === 1) winking.current = null;
+    } else if (!still) {
       if (state.wait > 0) state.wait -= Math.min(delta, .05);
       else {
         state.time += Math.min(delta, .05);
@@ -86,11 +102,12 @@ export function CharacterEyes({ still, eyes }: { still: boolean; eyes: THREE.Obj
     rest.forEach(({ eye, lids, moving, centre, position, glint, ...gaze }) => {
       const x = scratch.current.x * gaze.x;
       moving.position.set(position.x + x, position.y + scratch.current.y * gaze.y, position.z - gaze.curve * x * Math.sign(centre.x));
+      const shut = winkState && eye.name.endsWith(winkState.side) ? winked : closed;
       if (lids.length) {
-        lids.forEach((lid) => { if (lid.morphTargetInfluences) lid.morphTargetInfluences[lid.morphTargetDictionary!.Blink] = closed; });
+        lids.forEach((lid) => { if (lid.morphTargetInfluences) lid.morphTargetInfluences[lid.morphTargetDictionary!.Blink] = shut; });
         return;
       }
-      eye.scale.y = THREE.MathUtils.lerp(1, BLINK.closed, closed);
+      eye.scale.y = THREE.MathUtils.lerp(1, BLINK.closed, shut);
       glint.forEach((node) => { node.visible = eye.scale.y > .4; });
     });
   });

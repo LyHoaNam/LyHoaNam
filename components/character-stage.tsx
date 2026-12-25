@@ -5,6 +5,7 @@ import { Component, useCallback, useEffect, useMemo, useRef, useState, type Poin
 import { useLanguage } from "./language-provider";
 import { SpeechBubble } from "./speech-bubble";
 import type { StageControls } from "./hero-scene";
+import { idleControls } from "./character-controls";
 import { speechMessages } from "@/content/speech";
 import "@/app/scene.css";
 
@@ -41,7 +42,7 @@ export function CharacterStage({ paused, reducedMotion, onOpenSkills }: {
   const [supported, setSupported] = useState(false);
   const [manualPaused, setManualPaused] = useState(false);
   const [speech, setSpeech] = useState({ index: 0, replay: 0 });
-  const controls = useMemo<StageControls>(() => ({ yaw: 0, pitch: 0, limit: .5, moved: false, greet: () => {}, invalidate: () => {} }), []);
+  const controls = useMemo<StageControls>(() => ({ ...idleControls(), yaw: 0, pitch: 0, limit: .5, moved: false, invalidate: () => {} }), []);
   const drag = useRef({ pointer: -1, x: 0, y: 0, lastX: 0, lastY: 0 });
   const still = reducedMotion || manualPaused;
   const live = status === "ready" || status === "loading";

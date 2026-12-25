@@ -6,6 +6,7 @@ import { useGLTF } from "@react-three/drei";
 import { clone } from "three/examples/jsm/utils/SkeletonUtils.js";
 import * as THREE from "three";
 import { CharacterEyes } from "./character-eyes";
+import type { CharacterControls } from "./character-controls";
 
 const MODEL_URL = "/models/developer.glb";
 const FADE = .18;
@@ -60,12 +61,16 @@ function simplifyHitAreas(scene: THREE.Object3D) {
   scene.traverse((node) => { if (node instanceof THREE.SkinnedMesh) ignore(node); });
 }
 
-export function DeveloperModel({ still, reducedMotion, position, scale, greet, onSelect, onGreet, onHover }: {
+export function DeveloperModel({ still, reducedMotion, position, scale, greet, onSelect, onGreet, onHover, furniture = true, hidden = false }: {
   still: boolean;
   reducedMotion: boolean;
   position: [number, number, number];
   scale: number;
-  greet: { greet: () => void };
+  greet: CharacterControls;
+  /** False hides the chair and the laptop. */
+  furniture?: boolean;
+  /** Hides the body only; the chair and the laptop stay. */
+  hidden?: boolean;
   onSelect: () => void;
   /** Called when a mouse or pen moves onto the character. */
   onGreet: () => void;
@@ -80,21 +85,26 @@ export function DeveloperModel({ still, reducedMotion, position, scale, greet, o
   const parts = useMemo(() => {
     const head = scene.getObjectByName("Head"), torso = scene.getObjectByName("Torso");
     const eyes = ["EyeL", "EyeR"].flatMap((name) => scene.getObjectByName(name) ?? []);
-    if (!head || !torso || eyes.length !== 2) throw new Error("The developer asset is missing its head, torso or eyes");
-    return { head, torso, eyes, headY: head.position.y };
+    const hips = scene.getObjectByName("Hips");
+    if (!head || !torso || !hips || eyes.length !== 2) throw new Error("The developer asset is missing its hips, head, torso or eyes");
+    return { head, torso, hips, eyes, headY: head.position.y, furniture: scene.children.filter((node) => node !== hips) };
   }, [scene]);
   const mixer = useMemo(() => new THREE.AnimationMixer(scene), [scene]);
   const wave = useRef<THREE.AnimationAction | null>(null);
   const idle = useRef<THREE.AnimationAction | null>(null);
+  const body = useRef<{ standUp: THREE.AnimationAction; float: THREE.AnimationAction; floatWave: THREE.AnimationAction } | null>(null);
+  // The move in progress, settled when it ends or a newer move replaces it.
+  const pending = useRef<((finished: boolean) => void) | null>(null);
+  const settle = (finished: boolean) => { const resolve = pending.current; pending.current = null; resolve?.(finished); };
   const clock = useRef({ time: 0, tilt: 0 });
   const inside = useRef(false);
   const leaving = useRef(0);
   useEffect(() => () => window.clearTimeout(leaving.current), []);
 
   useEffect(() => {
-    const idleClip = THREE.AnimationClip.findByName(asset.animations, "Idle");
-    const waveClip = THREE.AnimationClip.findByName(asset.animations, "Wave");
-    if (!idleClip || !waveClip || !scene.getObjectByName("LaptopScreenAnchor")) {
+    const clip = (name: string) => THREE.AnimationClip.findByName(asset.animations, name);
+    const idleClip = clip("Idle"), waveClip = clip("Wave"), standClip = clip("StandUp"), floatClip = clip("Float"), floatWaveClip = clip("FloatWave");
+    if (!idleClip || !waveClip || !standClip || !floatClip || !floatWaveClip || !scene.getObjectByName("LaptopScreenAnchor")) {
       throw new Error("The developer asset is missing its animation or anchor contract");
     }
     scene.traverse((node) => {
@@ -105,10 +115,23 @@ export function DeveloperModel({ still, reducedMotion, position, scale, greet, o
     idle.current = mixer.clipAction(idleClip).play();
     wave.current = mixer.clipAction(waveClip).setLoop(THREE.LoopOnce, 1);
     wave.current.clampWhenFinished = true;
-    const finished = () => { wave.current?.fadeOut(FADE); idle.current?.reset().fadeIn(FADE).play(); };
-    mixer.addEventListener("finished", finished);
+    const once = (action: THREE.AnimationAction) => { action.setLoop(THREE.LoopOnce, 1).clampWhenFinished = true; return action; };
+    const moves = { standUp: once(mixer.clipAction(standClip)), float: mixer.clipAction(floatClip), floatWave: once(mixer.clipAction(floatWaveClip)) };
+    body.current = moves;
+    const finished = ({ action, direction }: { action: THREE.AnimationAction; direction: number }) => {
+      if (action === wave.current) { wave.current.fadeOut(FADE); idle.current?.reset().fadeIn(FADE).play(); return; }
+      if (action === moves.floatWave) { moves.floatWave.fadeOut(FADE); moves.float.reset().fadeIn(FADE).play(); return; }
+      if (action !== moves.standUp) return;
+      // StandUp ends on the first Float frame and starts on the typing pose, so neither hand-over needs a fade.
+      if (direction > 0) moves.float.reset().play();
+      else idle.current?.reset().play();
+      moves.standUp.stop();
+      settle(true);
+    };
+    mixer.addEventListener("finished", finished as (event: object) => void);
     return () => {
-      mixer.removeEventListener("finished", finished);
+      settle(false);
+      mixer.removeEventListener("finished", finished as (event: object) => void);
       mixer.stopAllAction();
       mixer.uncacheRoot(scene);
       scene.traverse((node) => { if (node instanceof THREE.SkinnedMesh) node.skeleton.dispose(); });
@@ -116,13 +139,52 @@ export function DeveloperModel({ still, reducedMotion, position, scale, greet, o
   }, [asset.animations, mixer, scene]);
 
   useEffect(() => {
+    const standing = () => Boolean(body.current?.float.isRunning() || body.current?.floatWave.isRunning());
     greet.greet = () => {
+      const moves = body.current;
+      if (!moves || moves.standUp.isRunning()) return;
+      if (standing()) {
+        if (moves.floatWave.isRunning()) return;
+        moves.float.fadeOut(FADE);
+        moves.floatWave.reset().fadeIn(FADE).play();
+        return;
+      }
       if (wave.current?.isRunning()) return;
       idle.current?.fadeOut(FADE);
       wave.current?.reset().fadeIn(FADE).play();
     };
-    return () => { greet.greet = () => {}; };
-  }, [greet]);
+    // Turns StandUp around where it is, so a visitor scrolling back mid-move sees it reverse, not restart.
+    const move = (forward: boolean) => new Promise<boolean>((resolve) => {
+      const moves = body.current;
+      if (!moves) { resolve(false); return; }
+      settle(false);
+      if (forward ? standing() : !standing() && !moves.standUp.isRunning()) { resolve(true); return; }
+      if (reducedMotion) {
+        mixer.stopAllAction();
+        (forward ? moves.float : idle.current)?.reset().play();
+        mixer.update(0);
+        resolve(true);
+        return;
+      }
+      pending.current = resolve;
+      const { standUp } = moves;
+      if (!standUp.isRunning()) {
+        for (const action of [idle.current, wave.current, moves.float, moves.floatWave]) action?.fadeOut(FADE);
+        standUp.reset();
+        if (!forward) standUp.time = standUp.getClip().duration;
+        standUp.fadeIn(FADE).play();
+      }
+      standUp.timeScale = forward ? 1 : -1;
+    });
+    greet.standUp = () => move(true);
+    greet.sitDown = () => move(false);
+    return () => { greet.greet = () => {}; greet.standUp = async () => false; greet.sitDown = async () => false; };
+  }, [greet, mixer, reducedMotion]);
+
+  useEffect(() => {
+    parts.hips.visible = !hidden;
+    parts.furniture.forEach((node) => { node.visible = furniture; });
+  }, [parts, hidden, furniture]);
 
   useEffect(() => {
     if (!reducedMotion) return;
@@ -167,6 +229,6 @@ export function DeveloperModel({ still, reducedMotion, position, scale, greet, o
     onPointerEnter={hover} onPointerLeave={leave}
     onClick={(event) => { event.stopPropagation(); onSelect(); }}>
     <primitive object={scene} dispose={null} />
-    <CharacterEyes still={still} eyes={parts.eyes} />
+    <CharacterEyes still={still} eyes={parts.eyes} wink={greet} />
   </group>;
 }
