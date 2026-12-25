@@ -738,6 +738,7 @@ def add_arms(root):
     bpy.ops.object.armature_add()
     rig = bpy.context.object
     rig.name = 'DeveloperRig'
+    rig.parent = root
     bpy.ops.object.mode_set(mode='EDIT')
     edit = rig.data.edit_bones
     edit.remove(edit[0])
@@ -770,6 +771,64 @@ def add_arms(root):
 
 
 # ---------------------------------------------------------------- legs, chair, laptop
+# The legs are modelled seated, which stays the rest pose; StandUp straightens them. Points for the side at -X.
+
+HIP, KNEE, ANKLE, TOE = np.array([-.36, -1.68, .05]), np.array([-.41, -1.71, .98]), np.array([-.41, -2.66, .97]), np.array([-.42, -2.86, 1.45])
+PELVIS = (np.array([0, -1.68, 0.]), np.array([0, -1.3, 0.]))
+THIGH, SHIN = unit(KNEE - HIP), unit(ANKLE - KNEE)
+
+
+def leg_weights(p):
+    """Trousers: pelvis across the hip crease into the thigh, thigh across the knee into the shin."""
+    q = p.copy()
+    q[:, 0] = -np.abs(q[:, 0])
+    # Between the thighs the cloth belongs to the pelvis, so the crotch does not tear when the legs part.
+    leg = ramp((q - HIP) @ THIGH, -.10, .30) * ramp(np.abs(p[:, 0]), .04, .22)
+    knee = ramp((q - KNEE) @ unit(THIGH + SHIN), -.14, .14)
+    return {'Pelvis': 1 - leg, 'Thigh': leg * (1 - knee), 'Shin': leg * knee}
+
+
+def gltf_points(o):
+    """Vertex positions in glTF axes; the rig sits at the origin, so local is model space."""
+    v = np.empty(len(o.data.vertices) * 3)
+    o.data.vertices.foreach_get('co', v)
+    v = v.reshape(-1, 3)
+    return np.stack([v[:, 0], v[:, 2], -v[:, 1]], -1)
+
+
+def add_groups(o, rig, weights):
+    for bone, w in weights.items():
+        group = o.vertex_groups.new(name=bone)
+        q = np.round(w * 64).astype(int)  # few distinct values: assign in batches
+        for level in np.unique(q[q > 0]):
+            group.add(np.nonzero(q == level)[0].tolist(), level / 64, 'REPLACE')
+    o.modifiers.new('Rig', 'ARMATURE').object = rig
+
+
+def add_legs(rig):
+    bpy.context.view_layer.objects.active = rig
+    bpy.ops.object.mode_set(mode='EDIT')
+    edit = rig.data.edit_bones
+    pelvis = edit.new('Pelvis')
+    pelvis.head, pelvis.tail = (Vector(to_blender([q])[0]) for q in PELVIS)
+    for s, side in ((1, 'L'), (-1, 'R')):
+        parent = pelvis
+        for name, a, b in (('Thigh', HIP, KNEE), ('Shin', KNEE, ANKLE), ('Foot', ANKLE, TOE)):
+            bone = edit.new(f'{name}.{side}')
+            bone.head, bone.tail = (Vector(to_blender([np.asarray(q) * [s, 1, 1]])[0]) for q in (a, b))
+            bone.parent = parent
+            parent = bone
+    bpy.ops.object.mode_set(mode='OBJECT')
+    trousers_o = sdf('Trousers', trousers, (-1.0, -2.8, -.8), (1.0, -1.2, 1.5), .028, 'Trousers', rig)
+    v = gltf_points(trousers_o)
+    w = leg_weights(v)
+    left = v[:, 0] < 0
+    add_groups(trousers_o, rig, {'Pelvis': w['Pelvis'], **{f'{name}.{side}': w[name] * (left if side == 'L' else ~left)
+                                                          for name in ('Thigh', 'Shin') for side in ('L', 'R')}})
+    shoes_o = sdf('Shoes', shoe, (-.75, -3.0, .65), (.75, -2.4, 1.75), .017, 'Shoes', rig)
+    v = gltf_points(shoes_o)
+    add_groups(shoes_o, rig, {'Foot.L': (v[:, 0] < 0).astype(float), 'Foot.R': (v[:, 0] >= 0).astype(float)})
+
 
 def trousers(p):
     d = ellipsoid(p, (0, -1.68, -.04), (.80, .30, .60))
@@ -812,8 +871,6 @@ def slab(name, w, h, t, corner, bevel, mat, parent=None, place=None, n=7):
 
 
 def add_furniture(root):
-    sdf('Trousers', trousers, (-1.0, -2.8, -.8), (1.0, -1.2, 1.5), .028, 'Trousers', root)
-    sdf('Shoes', shoe, (-.75, -3.0, .65), (.75, -2.4, 1.75), .017, 'Shoes', root)
     back = lambda p: smax(rounded_box(p, (0, -1.38, -.90), (.92, .78, .13), .13), length((p - arr((0, -1.38, -.9)))[:, :2] * arr((1, 1.05))) - 1.09, .1)
     sdf('Chair back', back, (-1.05, -2.3, -1.15), (1.05, -.45, -.6), .032, 'Chair', root)
     sdf('Chair seat', lambda p: rounded_box(p, (0, -2.02, -.05), (.88, .13, .80), .12), (-1, -2.25, -.95), (1, -1.8, .85), .036, 'Chair', root)
@@ -951,11 +1008,13 @@ def bake_shading():
 
 
 def build():
-    root = empty('Torso', None, Matrix.Translation(to_blender([(0, -1.5, 0)])[0]))
+    # Everything that gets up goes under Hips; the chair and the laptop stay at the root.
+    hips = empty('Hips')
+    root = empty('Torso', hips, Matrix.Translation(to_blender([(0, -1.5, 0)])[0]))
     shift = empty('TorsoPose', root, Matrix.Translation(to_blender([(0, 1.5, 0)])[0]))
     head = build_head(shift)
     add_shirt(shift)
-    add_arms(None)
+    add_legs(add_arms(hips))
     add_furniture(None)
     return head
 
@@ -966,7 +1025,7 @@ def preview(parts='all'):
     if parts != 'head':
         add_shirt(root)
     if parts == 'all':
-        add_arms(None)
+        add_legs(add_arms(None))
         add_furniture(None)
 
 

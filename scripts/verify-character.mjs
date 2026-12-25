@@ -25,6 +25,25 @@ const { scene, animations } = await new GLTFLoader().setMeshoptDecoder(MeshoptDe
   .parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), '');
 const get = (name) => scene.getObjectByName(name);
 for (const name of ['LaptopScreenAnchor', 'Head', 'HeadPose', 'Torso', 'EyeL', 'EyeR', 'PupilL', 'PupilR', 'LidL', 'LidR', 'LashL', 'LashR', 'Skin', 'Hair', 'Glasses', 'Mouth', 'Teeth', 'Shirt', 'Collar', 'ArmL', 'ArmR', 'SleeveL', 'SleeveR', 'CuffL', 'CuffR', 'ShoulderL', 'ElbowL', 'WristL', 'WristR']) check(get(name), `Missing node ${name}`);
+// The body moves as one under Hips; the chair and the laptop stay behind.
+for (const name of ['Hips', 'Pelvis', 'ThighL', 'ThighR', 'ShinL', 'ShinR', 'FootL', 'FootR']) check(get(name), `Missing node ${name}`);
+const underHips = (node) => { for (let item = node?.parent; item; item = item.parent) if (item.name === 'Hips') return true; return false; };
+for (const name of ['Torso', 'Trousers', 'Shoes', 'DeveloperRig']) check(underHips(get(name)), `${name} must be under Hips`);
+for (const name of ['Chair', 'Aluminium', 'Keys', 'Screen', 'Code_blue', 'Code_green', 'Code_gold', 'Code_coral', 'LaptopScreenAnchor']) check(get(name) && !underHips(get(name)), `${name} must stay outside Hips`);
+for (const name of ['Trousers', 'Shoes']) check(get(name)?.isSkinnedMesh, `${name} must be skinned to the legs`);
+// The seated rest pose is the one the hero was designed around.
+{
+  scene.updateMatrixWorld(true);
+  const REST = { Head: [0, .1, 0], WristL: [-.42, -1.065, 1.24], WristR: [.42, -1.065, 1.24] };
+  for (const [name, expected] of Object.entries(REST)) {
+    const actual = get(name)?.getWorldPosition(new Vector3());
+    check(actual && actual.distanceTo(new Vector3(...expected)) < .002, `${name} moved from its seated rest`);
+  }
+  const shoes = get('Shoes'), position = shoes?.geometry.attributes.position;
+  let lowest = Infinity;
+  for (let i = 0; position && i < position.count; i++) lowest = Math.min(lowest, shoes.localToWorld(shoes.getVertexPosition(i, new Vector3())).y);
+  check(Math.abs(lowest - -2.9349) < .002, `Shoes moved from their seated rest: lowest point ${lowest.toFixed(4)}`);
+}
 for (const side of ['L', 'R']) {
   check(get(`Pupil${side}`)?.userData.gaze?.length === 3, `Pupil${side} has no gaze limits`);
   for (const part of ['Lid', 'Lash']) {
