@@ -123,7 +123,8 @@ export function CharacterStage({ paused, reducedMotion, onOpenSkills, characterH
           <HeroScene compact={compact} characterHidden={characterHidden} paused={paused || status === "lost"} still={still} reducedMotion={reducedMotion} controls={controls}
             onReady={ready} onLost={lost} onRestored={restored} onGreet={greet} onOpenSkills={openSkills} />
         </SceneBoundary>}
-        <SpeechBubble index={speech.index} replay={speech.replay} paused={paused} still={still} onNext={next} />
+        {/* The floating character talks for itself while it has the body. */}
+        {!characterHidden && <SpeechBubble index={speech.index} replay={speech.replay} paused={paused} still={still} onNext={next} />}
         <div className="stage-controls">
           <button className="stage-button wave-control" type="button" onClick={greet} aria-label={t("Say hello")} title={t("Say hello")}><span aria-hidden="true">👋</span></button>
           {!reducedMotion && <button className="stage-button speech-toggle" type="button" onClick={onPauseToggle} aria-label={manualPaused ? t("Resume animation") : t("Pause animation")} title={manualPaused ? t("Resume animation") : t("Pause animation")}>

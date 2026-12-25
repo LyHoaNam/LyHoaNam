@@ -2,7 +2,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { AnimationMixer, LoopOnce, MathUtils, Vector3 } from 'three';
+import { AnimationMixer, Box3, LoopOnce, MathUtils, Vector3 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 
@@ -227,8 +227,20 @@ check(apart(sample('FloatWave', 0), floatStart) < .002 && apart(sample('FloatWav
 let raised = -Infinity;
 for (let time = 0; time <= floatWave; time += 1 / 30) raised = Math.max(raised, sample('FloatWave', time).WristL.y);
 check(raised > floatStart.Head.y, 'FloatWave must lift the hand above the head pivot');
+// The floating window frames FLOATING_BOX (components/character-frame.ts): the standing figure must fit inside it.
+const FRAME = new Box3(new Vector3(-2.9, -3, -1), new Vector3(1.7, 3.65, 2.75));
+const reach = new Box3();
+for (const name of ['Float', 'FloatWave']) {
+  solo.stopAllAction();
+  const action = solo.clipAction(clip(name)); action.setLoop(LoopOnce); action.clampWhenFinished = true; action.reset().play();
+  for (let time = 0; time <= clip(name).duration + 1e-6; time += clip(name).duration / 40) {
+    solo.setTime(time); scene.updateMatrixWorld(true);
+    get('Hips').traverse((item) => { if (item.isMesh && item.visible) reach.union(new Box3().setFromObject(item, true)); });
+  }
+}
+check(FRAME.containsBox(reach), `Floating figure reaches ${reach.min.toArray().map((v) => v.toFixed(2))} to ${reach.max.toArray().map((v) => v.toFixed(2))}, outside the floating frame`);
 solo.stopAllAction();
-Object.assign(bodyReport, { body, floatStep, raised, rise: standing.Head.y - seated.Head.y });
+Object.assign(bodyReport, { body, floatStep, raised, rise: standing.Head.y - seated.Head.y, reach: [...reach.min.toArray(), ...reach.max.toArray()] });
 }
 
 console.log(JSON.stringify({ file, bytes: bytes.length, triangles, draws, neck, frames, waveDuration: clip('Wave').duration, restGap, worst, worstAt: at, swings, highest, ...bodyReport }, (key, value) => typeof value === 'number' ? +value.toFixed(4) : value, 2));
