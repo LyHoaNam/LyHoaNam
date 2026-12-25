@@ -1,0 +1,26 @@
+/* The floating character: a fixed box in the corner. The stage inside it flies in from the hero (components/floating-character.tsx). */
+.floating { position: fixed; z-index: 30; right: 1rem; bottom: max(1rem, env(safe-area-inset-bottom)); width: 10rem; height: 12.5rem; pointer-events: none; }
+.floating[hidden] { display: none; }
+.floating[data-phase="seated"] { visibility: hidden; }
+.floating-stage { position: absolute; inset: 0; transform-origin: 0 0; will-change: transform; }
+.floating-character { display: block; width: 100%; height: 100%; padding: 0; color: inherit; background: none; border: 0; border-radius: 1rem; cursor: pointer; pointer-events: auto; }
+.floating[data-phase="leaving"] .floating-character, .floating[data-phase="returning"] .floating-character { pointer-events: none; }
+.floating-character:focus-visible { outline: 3px solid var(--red); outline-offset: 2px; }
+.floating-canvas { width: 100% !important; height: 100% !important; }
+
+/* The bubble sits towards the content, above the character's shoulder. */
+.floating-speech { position: absolute; right: calc(100% - 1.25rem); bottom: 70%; width: max-content; max-width: min(15rem, calc(100vw - 12rem)); pointer-events: auto; animation: floating-in 240ms ease-out both; }
+.floating-speech .speech-wrap { position: static; width: auto; }
+.floating-speech .speech-bubble { font-size: .9375rem; }
+.floating-speech .speech-bubble::after { left: auto; right: 1.1rem; }
+.floating-pause { position: absolute; top: -.25rem; right: -.25rem; width: 2.5rem; height: 2.5rem; pointer-events: auto; animation: floating-in 240ms ease-out both; }
+
+@keyframes floating-in { from { opacity: 0; transform: translateY(4px); } }
+@media (prefers-reduced-motion: reduce) { .floating-speech, .floating-pause { animation: none; } }
+
+@media (max-width: 620px) {
+  .floating { right: .5rem; width: 7rem; height: 8.75rem; }
+  .floating-speech { right: calc(100% - .75rem); max-width: min(12rem, calc(100vw - 8.5rem)); }
+  .floating-speech .speech-bubble { padding: .5rem .7rem; font-size: .875rem; }
+  .floating-pause { width: 2.25rem; height: 2.25rem; }
+}

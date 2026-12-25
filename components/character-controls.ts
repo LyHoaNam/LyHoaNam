@@ -6,8 +6,9 @@ export type WinkControl = { wink: (side: "L" | "R") => void };
 /** Filled in by DeveloperModel. The promises resolve true when the move finishes, false when a newer move replaced it. */
 export type CharacterControls = WinkControl & {
   greet: () => void;
-  standUp: () => Promise<boolean>;
-  sitDown: () => Promise<boolean>;
+  /** `instant` jumps to the end, for a visitor who skipped the hero. */
+  standUp: (instant?: boolean) => Promise<boolean>;
+  sitDown: (instant?: boolean) => Promise<boolean>;
 };
 
 export const idleControls = (): CharacterControls => ({

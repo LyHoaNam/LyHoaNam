@@ -12,8 +12,12 @@ function graphemes(text: string) {
   return Array.from(text);
 }
 
-export function SpeechBubble({ index, replay, paused, still, onNext }: {
+export function SpeechBubble({ index, replay, paused, still, onNext, lines = speechMessages, announce = false }: {
   index: number;
+  /** The lines to type, English, translated here. */
+  lines?: readonly string[];
+  /** Read each new line out politely instead of listing every line once. */
+  announce?: boolean;
   /** Changes when the same line should be typed again. */
   replay: number;
   paused: boolean;
@@ -22,7 +26,7 @@ export function SpeechBubble({ index, replay, paused, still, onNext }: {
   onNext: () => void;
 }) {
   const { t } = useLanguage();
-  const message = t(speechMessages[index]);
+  const message = t(lines[index]);
   const line = `${replay}:${message}`;
   const [typed, setTyped] = useState({ line, count: 0 });
   const letters = graphemes(message);
@@ -44,7 +48,7 @@ export function SpeechBubble({ index, replay, paused, still, onNext }: {
         <span className="speech-size">{message}</span>
         <span className="speech-text">{letters.slice(0, count).join("")}{!still && <span className="speech-cursor" />}</span>
       </div>
-      <p className="sr-only">{speechMessages.map(t).join(" ")}</p>
+      {announce ? <p className="sr-only" aria-live="polite">{message}</p> : <p className="sr-only">{lines.map(t).join(" ")}</p>}
     </div>
   );
 }

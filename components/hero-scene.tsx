@@ -6,11 +6,15 @@ import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { SVGLoader } from "three/examples/jsm/loaders/SVGLoader.js";
 import { DeveloperModel } from "./developer-model";
+import { CharacterLights } from "./character-lights";
+import { SEATED_BOX, projectBox } from "./character-frame";
 import type { CharacterControls } from "./character-controls";
 import { technologies, type HighlightedTechnology } from "@/content/portfolio";
 
 /** Shared with the stage, which owns dragging so that it works outside the canvas objects too. */
 export type StageControls = CharacterControls & {
+  /** Where the seated character is on screen, for the floating character to take over from. */
+  characterRect: () => DOMRect | null;
   yaw: number;
   pitch: number;
   limit: number;
@@ -20,6 +24,8 @@ export type StageControls = CharacterControls & {
 
 type SceneProps = {
   compact: boolean;
+  /** The floating character has the body; the chair and the laptop stay. */
+  characterHidden: boolean;
   /** Not visible: stop rendering. */
   paused: boolean;
   /** Visible but motionless: reduced motion or the visitor's pause button. */
@@ -338,8 +344,8 @@ function Framing({ layout }: { layout: Layout }) {
   return null;
 }
 
-function SceneContents({ compact, still, reducedMotion, controls, onReady, onGreet, onOpenSkills }: SceneProps) {
-  const { size, gl, invalidate } = useThree();
+function SceneContents({ compact, characterHidden, still, reducedMotion, controls, onReady, onGreet, onOpenSkills }: SceneProps) {
+  const { size, gl, invalidate, scene, camera } = useThree();
   const layout = layoutFor(size.width, size.height);
   const presentation = useRef<THREE.Group>(null);
   const frames = useRef(0);
@@ -351,7 +357,16 @@ function SceneContents({ compact, still, reducedMotion, controls, onReady, onGre
     controls.yaw = THREE.MathUtils.clamp(controls.yaw, -layout.limit, layout.limit);
     return () => { controls.invalidate = () => {}; };
   }, [controls, invalidate, layout]);
-  useEffect(() => { invalidate(); }, [invalidate, still, compact, tapped]);
+  useEffect(() => { invalidate(); }, [invalidate, still, compact, tapped, characterHidden]);
+  useEffect(() => {
+    controls.characterRect = () => {
+      const placement = scene.getObjectByName("DeveloperPlacement");
+      if (!placement) return null;
+      placement.updateWorldMatrix(true, false);
+      return projectBox(SEATED_BOX, placement.matrixWorld, camera, gl.domElement.getBoundingClientRect());
+    };
+    return () => { controls.characterRect = () => null; };
+  }, [controls, scene, camera, gl]);
   useEffect(() => {
     if (!tapped) return;
     // Small screens hide resting labels: name the logo first, then let the drawer cover the scene.
@@ -384,16 +399,12 @@ function SceneContents({ compact, still, reducedMotion, controls, onReady, onGre
   return (
     <>
       <Framing layout={layout} />
-      <ambientLight intensity={.65} />
-      <hemisphereLight color="#fffaf0" groundColor="#b3bbc7" intensity={1.1} />
-      <directionalLight position={[-4, 7, 7]} intensity={2.3} color="#fff0de" castShadow={!compact} shadow-mapSize-width={1024} shadow-mapSize-height={1024} shadow-bias={-.0005} shadow-normalBias={.02} />
-      <directionalLight position={[5, 1, 5]} intensity={.8} color="#d9e9ff" />
-      <directionalLight position={[0, 5, -4]} intensity={1.5} color="#fff0df" />
+      <CharacterLights shadows={!compact} />
       <group ref={presentation}>
         <GroundShadow position={[layout.character[0] + .55, layout.character[1] - 2.88 * layout.characterScale, 0]} size={[3.4, .5]} />
         <OrbitPath layout={layout} />
         <FloatingScreen layout={layout} compact={compact} still={still} onHover={hover} onSelect={press(() => onOpenSkills("ai"))} />
-        <DeveloperModel still={still} reducedMotion={reducedMotion} position={layout.character} scale={layout.characterScale} greet={controls} onHover={hover} onGreet={onGreet} onSelect={press(onGreet)} />
+        <DeveloperModel hidden={characterHidden} still={still} reducedMotion={reducedMotion} position={layout.character} scale={layout.characterScale} greet={controls} onHover={hover} onGreet={onGreet} onSelect={press(onGreet)} />
         <Beam />
         {technologies.map((tech, index) => <TechnologyObject key={tech.id} tech={tech} index={index} layout={layout} still={still} label={!compact || tapped?.id === tech.id} onSelect={press(() => selectTechnology(tech))} onHover={hover} />)}
       </group>

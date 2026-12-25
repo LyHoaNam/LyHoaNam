@@ -154,12 +154,12 @@ export function DeveloperModel({ still, reducedMotion, position, scale, greet, o
       wave.current?.reset().fadeIn(FADE).play();
     };
     // Turns StandUp around where it is, so a visitor scrolling back mid-move sees it reverse, not restart.
-    const move = (forward: boolean) => new Promise<boolean>((resolve) => {
+    const move = (forward: boolean, instant = false) => new Promise<boolean>((resolve) => {
       const moves = body.current;
       if (!moves) { resolve(false); return; }
       settle(false);
       if (forward ? standing() : !standing() && !moves.standUp.isRunning()) { resolve(true); return; }
-      if (reducedMotion) {
+      if (reducedMotion || instant) {
         mixer.stopAllAction();
         (forward ? moves.float : idle.current)?.reset().play();
         mixer.update(0);
@@ -176,8 +176,8 @@ export function DeveloperModel({ still, reducedMotion, position, scale, greet, o
       }
       standUp.timeScale = forward ? 1 : -1;
     });
-    greet.standUp = () => move(true);
-    greet.sitDown = () => move(false);
+    greet.standUp = (instant) => move(true, instant);
+    greet.sitDown = (instant) => move(false, instant);
     return () => { greet.greet = () => {}; greet.standUp = async () => false; greet.sitDown = async () => false; };
   }, [greet, mixer, reducedMotion]);
 

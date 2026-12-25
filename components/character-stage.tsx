@@ -30,8 +30,12 @@ function supportsWebGL() {
   } catch { return false; }
 }
 
-export function CharacterStage({ paused, reducedMotion, onOpenSkills }: {
+export function CharacterStage({ paused, reducedMotion, onOpenSkills, characterHidden = false, controlsRef }: {
   paused: boolean;
+  /** The floating character has the body. */
+  characterHidden?: boolean;
+  /** Filled with the stage's controls, for the floating character to take over from. */
+  controlsRef?: { current: StageControls | null };
   reducedMotion: boolean;
   onOpenSkills: (groupId?: string, triggerId?: string) => void;
 }) {
@@ -42,7 +46,12 @@ export function CharacterStage({ paused, reducedMotion, onOpenSkills }: {
   const [supported, setSupported] = useState(false);
   const [manualPaused, setManualPaused] = useState(false);
   const [speech, setSpeech] = useState({ index: 0, replay: 0 });
-  const controls = useMemo<StageControls>(() => ({ ...idleControls(), yaw: 0, pitch: 0, limit: .5, moved: false, invalidate: () => {} }), []);
+  const controls = useMemo<StageControls>(() => ({ ...idleControls(), characterRect: () => null, yaw: 0, pitch: 0, limit: .5, moved: false, invalidate: () => {} }), []);
+  useEffect(() => {
+    if (!controlsRef) return;
+    controlsRef.current = controls;
+    return () => { controlsRef.current = null; };
+  }, [controls, controlsRef]);
   const drag = useRef({ pointer: -1, x: 0, y: 0, lastX: 0, lastY: 0 });
   const still = reducedMotion || manualPaused;
   const live = status === "ready" || status === "loading";
@@ -109,7 +118,7 @@ export function CharacterStage({ paused, reducedMotion, onOpenSkills }: {
         {/* Decorative: the description above covers it. Shown until the scene draws, and whenever it cannot. */}
         <img className="scene-poster" src="/models/developer-poster.webp" alt="" width={720} height={900} draggable={false} fetchPriority="high" />
         {supported && status !== "failed" && <SceneBoundary onError={failed}>
-          <HeroScene compact={compact} paused={paused || status === "lost"} still={still} reducedMotion={reducedMotion} controls={controls}
+          <HeroScene compact={compact} characterHidden={characterHidden} paused={paused || status === "lost"} still={still} reducedMotion={reducedMotion} controls={controls}
             onReady={ready} onLost={lost} onRestored={restored} onGreet={greet} onOpenSkills={openSkills} />
         </SceneBoundary>}
         <SpeechBubble index={speech.index} replay={speech.replay} paused={paused} still={still} onNext={next} />
